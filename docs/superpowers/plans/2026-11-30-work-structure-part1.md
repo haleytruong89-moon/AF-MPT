@@ -22,7 +22,7 @@
 
 ## Rulings made while planning (spec deviations, recorded)
 
-- **R-a Function list is a code constant**, not `config.functions`: the client never writes workspace `config` (`ADMIN_ONLY_FIELDS` in `src/ownership.js`), and per-workspace config belongs with multi-workspace (spec part 6). `FUNCTIONS` in `src/workStructure.js`; HOD confirms the list in review.
+- **R-a Function list is a code constant**, not `config.functions`: the client never writes workspace `config` (`ADMIN_ONLY_FIELDS` in `src/ownership.js`), and per-workspace config belongs with multi-workspace (spec part 6). Values = the 18 Operating Book processes + `ADHOC` (spec S14, table in Part 1).
 - **R-b Single-program auto-expand is dropped**: Outline already expands every program (`OutlineView` initial `expanded`), Gantt starts with nothing collapsed, Mind map shows programs and collapses only work streams. Nothing to build.
 - **R-c Closed projects load on demand** through one App function `ensureAllLoaded()`, called by the views in `NEEDS_ALL_VIEWS` and by the flows listed in Task 6; everything else sees only loaded projects. Closed projects have no open task (G4 `closePatch` refuses), so My Work's open lists are unaffected.
 
@@ -52,7 +52,9 @@
 
 **Interfaces:**
 - Produces:
-  - `FUNCTIONS: Array<{ key: string, label: string }>` = treasury "Treasury", ar "Accounts receivable", ap "Accounts payable", gl "General ledger & closing", tax "Tax", adhoc "Add-hoc".
+  - `FUNCTIONS: Array<{ key: string, label: string, group: string | null }>` = exactly the spec S14 table (keys `P-01`…`P-18`, `ADHOC`; group `A`…`F`, `null` for ADHOC), in that order.
+  - `FUNCTION_GROUPS: Record<string, string>` = `{ A: 'Recording & reporting', B: 'Purchase, pay & banking', C: 'Sell & collect', D: 'Tax', E: 'Assets, contracts & control', F: 'Data, people & strategy' }`.
+  - `functionLabel(key) -> string` = `"P-10 Tax compliance & tax accounting"` (key + label; `ADHOC` → `"Add-hoc"`; unknown key → the key itself).
   - `projectKind(p) -> 'change' | 'operation'` (anything but `'operation'` → `'change'`).
   - `creditEnabled(p) -> boolean` = `projectKind(p) !== 'operation'`.
   - `currentYearVN(now: Date) -> number` (calendar year at UTC+7).
@@ -88,7 +90,15 @@ it('settingsKindPatch: operation 2027 → pool 0; operation 2026 keeps pool; cha
   expect(settingsKindPatch({ kind: 'change', year: 2027, creditPoints: 100 })).toEqual({ kind: 'change', year: null, creditPoints: 100 });
 });
 it('needsAllProjects', () => { expect(needsAllProjects('credit-report')).toBe(true); expect(needsAllProjects('outline')).toBe(false); });
-it('function keys are unique', () => { expect(new Set(FUNCTIONS.map((f) => f.key)).size).toBe(FUNCTIONS.length); });
+it('function list = 18 processes + ADHOC, unique keys, groups A–F', () => {
+  expect(FUNCTIONS.length).toBe(19);
+  expect(new Set(FUNCTIONS.map((f) => f.key)).size).toBe(19);
+  expect(FUNCTIONS[0]).toEqual({ key: 'P-01', label: 'General ledger, journals & reconciliations', group: 'A' });
+  expect(FUNCTIONS.find((f) => f.key === 'P-07')).toEqual({ key: 'P-07', label: 'Treasury', group: 'B' });
+  expect(FUNCTIONS.at(-1)).toEqual({ key: 'ADHOC', label: 'Add-hoc', group: null });
+  expect(FUNCTIONS.filter((f) => f.group).every((f) => FUNCTION_GROUPS[f.group])).toBe(true);
+});
+it('functionLabel', () => { expect(functionLabel('P-10')).toBe('P-10 Tax compliance & tax accounting'); expect(functionLabel('ADHOC')).toBe('Add-hoc'); expect(functionLabel('X')).toBe('X'); });
 ```
 
 - [ ] **Step 2:** `npx vitest run tests/unit/workStructure.test.js` → FAIL (module missing).
@@ -128,9 +138,9 @@ it('function keys are unique', () => { expect(new Set(FUNCTIONS.map((f) => f.key
 
 **Interfaces:** Consumes `FUNCTIONS`, `projectKind`. Program field name: `functionKey` (string, one of `FUNCTIONS[].key`, or absent).
 
-- [ ] **Step 1: Test** `programMetaPatch writes functionKey as a dotted field`: stored `{ pg1: { name: 'Treasury', order: 0 } }`, next `{ pg1: { name: 'Treasury', order: 0, functionKey: 'treasury' } }` → `{ 'programMeta.pg1.functionKey': 'treasury' }`; and removing it → `DELETE_FIELD`.
+- [ ] **Step 1: Test** `programMetaPatch writes functionKey as a dotted field`: stored `{ pg1: { name: 'Treasury', order: 0 } }`, next `{ pg1: { name: 'Treasury', order: 0, functionKey: 'P-07' } }` → `{ 'programMeta.pg1.functionKey': 'P-07' }`; and removing it → `DELETE_FIELD`.
 - [ ] **Step 2:** Run → it should already PASS (generic path). If it fails, stop: the save path drops unknown program fields and the plan needs revisiting.
-- [ ] **Step 3:** In the program header, when `projectKind(project) === 'operation'`: Owner sees a small select "Function" (`—` + `FUNCTIONS`) writing `program.functionKey` through the same `onProjectUpdate` path the program name uses; non-Owner sees the label as a chip. Change projects show nothing.
+- [ ] **Step 3:** In the program header, when `projectKind(project) === 'operation'`: Owner sees a small select "Function" (`—` + `FUNCTIONS` shown with `functionLabel`, in `<optgroup>` by `FUNCTION_GROUPS`) writing `program.functionKey` through the same `onProjectUpdate` path the program name uses; non-Owner sees the label as a chip. Change projects show nothing.
 - [ ] **Step 4:** Gates green. Commit `feat(structure): function key on Operation programs`.
 
 ### Task 5: Hide credit UI in Operation projects

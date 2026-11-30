@@ -30,6 +30,7 @@ The app exists, for HOD, to see each person's contribution (change-project credi
 | S10 | Service-portal requests (SLA) and BOD cross-workspace view: **later** (part 6), design space reserved | Need a server (company infra); portal stays the SLA source of truth |
 | S12 | 2026 Operation projects (AF 2026 Operation, Add-Hoc, Treasury 2026, Key Results): credit **hidden in the UI only**; pools and 2026 credit numbers unchanged | No rule change one month before the 2026 year close; the new principle starts clean in 2027 |
 | S13 | **Stay on the Spark plan for now**; Blaze decided together with the move to company infrastructure. Therefore: recurring tasks generated **per quarter**, and **closed projects are not loaded at app start** (loaded on click) | Measured 22–28/11: 2–8k reads / day with a few users, ~700 docs per full load; 15 users ≈ 30k / day today, ≈ 50k (the quota) once a full year of Operation tasks exists. Rewriting the read layer for Firebase is not worth it before the infrastructure move |
+| S14 | **Function = process of the AF Operating Book** (18 processes P-01…P-18, one owner each, groups A–F) + `ADHOC`. One program per process that has tracked work; PM = process owner (or L2), work stream Sub-PM = L1 reviewer (e.g. AP – VN: Vân, AP – OS: Hằng), task PIC = preparer. Operation 2027 creates programs only for processes with recurring deadlines (HOD picks from Compliance Calendar tab 7A when setting up) | The app's "direct manager approves the close" becomes the L1 sign-off of the Operating Book; one source of truth with change control; KRs, hours and Add-hoc all join on the process code (30/11) |
 | S11 | Workspaces stay isolated; only a future BOD role reads across them, read-only, aggregates | Rollout to other departments "the same", BOD sees performance |
 
 ## 3. Non-goals
@@ -51,7 +52,33 @@ Fields (all optional; missing = today's behaviour):
 | project | `kind` | `'change'` (default when missing) \| `'operation'` | Owner (Project settings) |
 | project | `year` | number, required when `kind = 'operation'` | Owner |
 | program (v2 `programMeta` / program doc) | `functionKey` | key from `config.functions` | Owner |
-| workspace `config` | `functions` | `[{ key, label }]`, e.g. treasury, ar, ap, gl, tax, adhoc | Owner |
+| code constant | `FUNCTIONS` | the list below (S14); changed by a small PR when an Operating Book Change Request adds / removes a process | — |
+
+Function list (S14):
+
+| Key | Label (UI, English) | Group |
+|---|---|---|
+| P-01 | General ledger, journals & reconciliations | A |
+| P-02 | Entity close & statutory FS | A |
+| P-03 | Consolidation, intercompany & BOM | A |
+| P-04 | Accounting policy & COA | A |
+| P-05 | Procure-to-pay (AP) | B |
+| P-06 | Banking & cash flow | B |
+| P-07 | Treasury | B |
+| P-08 | AR & revenue recognition | C |
+| P-09 | Revenue quality & income audit | C |
+| P-10 | Tax compliance & tax accounting | D |
+| P-11 | Transfer pricing & intercompany tax | D |
+| P-12 | Tax planning, advisory, disputes & SOP | D |
+| P-13 | Assets, costs & budget | E |
+| P-14 | Contract review | E |
+| P-15 | Audit & internal control | E |
+| P-16 | Data, automation & digital | F |
+| P-17 | Team management & FP&A | F |
+| P-18 | Strategy & BOD | F |
+| ADHOC | Add-hoc | — |
+
+Groups: A Recording & reporting · B Purchase, pay & banking · C Sell & collect · D Tax · E Assets, contracts & control · F Data, people & strategy.
 
 Behaviour:
 - Project settings: "Kind" select and, for Operation, "Year". Program row (Owner): function select, only in Operation projects.
@@ -75,8 +102,8 @@ Behaviour:
 ### Part 3 — Add-hoc cases
 
 - Program with `functionKey = 'adhoc'` in each Operation project; **one work stream per case**.
-- Work stream field `adhoc`: `source` (`department` \| `bod` \| `external` \| `internal`), `requesterDept` (from `config.departments`), `requestType` (from `config.requestTypes`), `cause` (`unforeseen` \| `process_gap` \| `planning_gap` \| `regulatory_change` \| `other`), `planNextYear` (bool), `note`. Written by Owner and the program's PM / the case's Sub-PM.
-- **Add-hoc review** (year, Owner + PM of adhoc): cases and hours by type, requester, cause; task on-time / late; list of "plan next year".
+- Work stream field `adhoc`: `source` (`department` \| `bod` \| `external` \| `internal`), `requesterDept` (from `config.departments`), `requestType` (from `config.requestTypes`), `processKey` (process that absorbed the case, optional, from `FUNCTIONS`), `cause` (`unforeseen` \| `process_gap` \| `planning_gap` \| `regulatory_change` \| `other`), `planNextYear` (bool), `note`. Written by Owner and the program's PM / the case's Sub-PM.
+- **Add-hoc review** (year, Owner + PM of adhoc): cases and hours by type, requester, cause, process; task on-time / late; list of "plan next year".
 - `config.requestTypes` / `config.departments` use the same codes the service portal will use (part 6).
 
 ### Part 4 — Key Results
