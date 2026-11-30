@@ -187,7 +187,8 @@ service cloud.firestore {
     // (Owner = isOwnerIn(workspaces/main) via isDirectoryOwner(), NOT the v1
     // per-project 'owner' role). Added on top of the v1 rule, never instead.
     function ownerOnlyProjectKeys() {
-      return ['programMeta', 'memberUids', 'visibility', 'schemaVersion', 'coordinatorUids'];
+      // Work structure (2026-11-30): project kind / Operation year, Owner only.
+      return ['programMeta', 'memberUids', 'visibility', 'schemaVersion', 'coordinatorUids', 'kind', 'year'];
     }
 
     // Update gate. A doc with schemaVersion 2 is frozen for non-Owners (v2
