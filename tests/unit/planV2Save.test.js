@@ -758,6 +758,12 @@ describe('programMetaPatch', () => {
     expect(programMetaPatch({ A: { name: 'a' } }, { A: { name: 'a', pmUid: null, deputyUid: null } })).toEqual({});
     expect(programMetaPatch({ A: { name: 'a', pmUid: 'P' } }, { A: { name: 'a', pmUid: 'Q' } })).toEqual({ 'programMeta.A.pmUid': 'Q' });
   });
+  it('writes functionKey as a dotted field; removing it deletes the field', () => {
+    const base = { pg1: { name: 'Treasury', order: 0 } };
+    const withFn = { pg1: { name: 'Treasury', order: 0, functionKey: 'P-07' } };
+    expect(programMetaPatch(base, withFn)).toEqual({ 'programMeta.pg1.functionKey': 'P-07' });
+    expect(programMetaPatch(withFn, base)).toEqual({ 'programMeta.pg1.functionKey': DELETE_FIELD });
+  });
   it('unchanged -> {}; unsafe key -> whole programMeta', () => {
     expect(programMetaPatch({ A: { name: 'a' } }, { A: { name: 'a' } })).toEqual({});
     expect(programMetaPatch({ 'a.b': { name: 'x' } }, { 'a.b': { name: 'y' } })).toEqual({ programMeta: { 'a.b': { name: 'y' } } });

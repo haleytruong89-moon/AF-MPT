@@ -58,7 +58,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
-import { projectKind, settingsKindPatch, isValidYear } from './workStructure.js';
+import { projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
@@ -6937,6 +6937,20 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
     if (next.length > 200) next.splice(0, next.length - 200);
     return { ...proj, weightChangeLog: next };
   };
+  const setProgramFunction = (pg, key) => {
+    if (!isOwner) return;
+    const cur = latest();
+    if (!cur || !findProgram(cur, pg.id)) return;
+    onProjectUpdate({
+      ...cur,
+      programs: cur.programs.map((p) => {
+        if (p.id !== pg.id) return p;
+        const { functionKey: _drop, ...rest } = p; // absent, never null / empty
+        return key ? { ...rest, functionKey: key } : rest;
+      }),
+    });
+    onActivity({ type: 'program_function', description: `Program "${pg.name}": function → ${key ? functionLabel(key) : 'none'}` });
+  };
   const updateProgramWeight = (pgId, newWeight) => {
     if (!isOwner || weightsLocked) return;
     const updated = {
@@ -7197,6 +7211,21 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                       onPick={(toUid) => onChangeRole && onChangeRole({ kind, programId: pg.id, fromUid: cur, toUid })} />
                   );
                 })}
+                {projectKind(project) === 'operation' && (isOwner ? (
+                  <select value={pg.functionKey || ''} onChange={(e) => setProgramFunction(pg, e.target.value)}
+                    title="Function" aria-label={`Function of program "${pg.name}"`}
+                    style={{ fontSize: 11, fontFamily: FONT_STACK, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 6, padding: '2px 4px', maxWidth: 170 }}>
+                    <option value="">— Function</option>
+                    {Object.keys(FUNCTION_GROUPS).map((g) => (
+                      <optgroup key={g} label={FUNCTION_GROUPS[g]}>
+                        {FUNCTIONS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
+                      </optgroup>
+                    ))}
+                    {FUNCTIONS.filter((f) => !f.group).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
+                  </select>
+                ) : pg.functionKey ? (
+                  <span style={{ fontSize: 11, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 999, padding: '1px 8px' }}>{functionLabel(pg.functionKey)}</span>
+                ) : null)}
                 <WeightBadge
                   weight={pg.weight}
                   effectiveWeight={pgEffWeight}
