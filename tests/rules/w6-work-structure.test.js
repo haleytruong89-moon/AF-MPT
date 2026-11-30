@@ -23,7 +23,7 @@ const ALL = [OWNER, OP, PM];
 const project = (over = {}) => ({
   name: 'P',
   memberIds: ALL.map((u) => u.uid),
-  roles: { [OWNER.uid]: 'owner', [OP.uid]: 'operator' },
+  roles: { [OWNER.uid]: 'owner', [OP.uid]: 'operator', [PM.uid]: 'operator' }, // PM is a program PM with the operator project role
   programs: [],
   programMeta,
   memberUids: ALL.map((u) => u.uid),
@@ -49,11 +49,14 @@ describe('W6 work structure rules', () => {
   });
   afterAll(cleanup);
 
-  it('W6-1 non-Owner cannot change kind / year (v1) or set programMeta.<pg>.functionKey (v1 and v2)', async () => {
+  it('W6-1 non-Owner editors (operator role) cannot change kind, year or programMeta.<pg>.functionKey on a v1 doc', async () => {
     await assertFails(v1up(OP, P1, { kind: 'operation' }));
     await assertFails(v1up(OP, P1, { year: 2027 }));
     await assertFails(v1up(OP, P1, { programMeta: { prg1: { ...programMeta.prg1, functionKey: 'ap' } } }));
     await assertFails(v1up(PM, P1, { kind: 'operation' }));
+    await assertFails(v1up(PM, P1, { year: 2027 }));
+    await assertFails(v1up(PM, P1, { programMeta: { prg1: { ...programMeta.prg1, functionKey: 'ap' } } }));
+    // The next two only document the v2 freeze (every non-Owner is denied on a v2 doc), not the key rules.
     await assertFails(v1up(PM, PV2, { programMeta: { prg1: { ...programMeta.prg1, functionKey: 'ap' } } }));
     await assertFails(v1up(PM, PV2, { kind: 'change' }));
   });
@@ -65,6 +68,7 @@ describe('W6 work structure rules', () => {
     await assertSucceeds(v1up(OWNER, PV2, { programMeta: { prg1: { ...programMeta.prg1, functionKey: 'ar' } } }));
   });
 
+  // Regression guard for the echo case: passes with or without the rule change.
   it('W6-3 a non-Owner full-doc save echoing unchanged kind / year passes on a v1 doc', async () => {
     await assertSucceeds(setDoc(doc(await as(OP), P1), project({ kind: 'change', year: 2026, programs: [] })));
     await assertSucceeds(v1up(OP, P1, { kind: 'change', year: 2026, updatedAt: 'now' }));
