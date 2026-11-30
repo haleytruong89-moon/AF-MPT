@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   FUNCTIONS, FUNCTION_GROUPS, functionLabel, projectKind, creditEnabled, currentYearVN,
-  groupProjects, settingsKindPatch, NEEDS_ALL_VIEWS, needsAllProjects,
+  groupProjects, settingsKindPatch, isValidYear, NEEDS_ALL_VIEWS, needsAllProjects,
 } from '../../src/workStructure.js';
 
 describe('workStructure', () => {
@@ -41,6 +41,22 @@ describe('workStructure', () => {
     expect(FUNCTIONS.find((f) => f.key === 'P-07')).toEqual({ key: 'P-07', label: 'Treasury', group: 'B' });
     expect(FUNCTIONS.at(-1)).toEqual({ key: 'ADHOC', label: 'Add-hoc', group: null });
     expect(FUNCTIONS.filter((f) => f.group).every((f) => FUNCTION_GROUPS[f.group])).toBe(true);
+  });
+  it('settingsKindPatch normalises the year', () => {
+    expect(settingsKindPatch({ kind: 'operation', year: '2027', creditPoints: 50 })).toEqual({ kind: 'operation', year: 2027, creditPoints: 0 });
+    for (const bad of [0, NaN, '', undefined, 1999]) {
+      expect(settingsKindPatch({ kind: 'operation', year: bad, creditPoints: 50 })).toEqual({ kind: 'operation', year: null, creditPoints: 50 });
+    }
+    expect(isValidYear(2026)).toBe(true); expect(isValidYear(2101)).toBe(false); expect(isValidYear('x')).toBe(false);
+  });
+  it('groupProjects skips unknown ids, sorts previous newest first, accepts string year', () => {
+    const projects = {
+      a: { kind: 'operation', year: 2024 }, b: { kind: 'operation', year: 2025 }, c: { kind: 'operation', year: 2025 },
+      d: { kind: 'operation', year: '2026' },
+    };
+    const r = groupProjects({ projects, activeIds: ['a', 'ghost', 'b', 'c', 'd'], now: new Date('2026-06-01T00:00:00Z') });
+    expect(r.operationCurrent).toEqual(['d']);
+    expect(r.operationPrevious).toEqual(['b', 'c', 'a']);
   });
   it('functionLabel', () => { expect(functionLabel('P-10')).toBe('P-10 Tax compliance & tax accounting'); expect(functionLabel('ADHOC')).toBe('Add-hoc'); expect(functionLabel('X')).toBe('X'); });
 });

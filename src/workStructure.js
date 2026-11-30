@@ -54,6 +54,7 @@ export function groupProjects({ projects, activeIds, now }) {
   const change = [];
   const ops = [];
   for (const id of activeIds) {
+    if (!projects[id]) continue;
     if (projectKind(projects[id]) === 'operation') ops.push({ id, year: Number(projects[id]?.year) || null });
     else change.push(id);
   }
@@ -65,15 +66,22 @@ export function groupProjects({ projects, activeIds, now }) {
   for (const o of ops) (o.year == null || o.year >= current ? operationCurrent : operationPrevious).push(o);
   const rank = (o) => (o.year == null ? current : o.year);
   operationCurrent.sort((a, b) => rank(a) - rank(b)); // stable: keeps activeIds order within a year
+  operationPrevious.sort((a, b) => b.year - a.year); // newest first, stable within a year
   return { change, operationCurrent: operationCurrent.map((o) => o.id), operationPrevious: operationPrevious.map((o) => o.id) };
 }
 
+export const isValidYear = (y) => {
+  const n = Number(y);
+  return Number.isInteger(n) && n >= 2000 && n <= 2100;
+};
+
 export function settingsKindPatch({ kind, year, creditPoints }) {
+  const valid = isValidYear(year);
   const op = kind === 'operation';
   return {
     kind,
-    year: op ? year : null,
-    creditPoints: op && Number(year) >= 2027 ? 0 : creditPoints,
+    year: op && valid ? Number(year) : null,
+    creditPoints: op && valid && Number(year) >= 2027 ? 0 : creditPoints,
   };
 }
 
