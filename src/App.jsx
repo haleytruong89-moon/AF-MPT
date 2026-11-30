@@ -58,7 +58,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
-import { creditEnabled, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
+import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
@@ -3403,7 +3403,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             <div><FieldLabel>Duration (days)</FieldLabel><Input type="number" value={draft.duration ?? ''} onChange={(v) => setDraft({ ...draft, duration: v === '' ? null : Number(v) })} /></div>
             <div><FieldLabel>Key deliverables</FieldLabel><Textarea value={draft.deliverables} onChange={(v) => setDraft({ ...draft, deliverables: v })} rows={3} /></div>
             <div><FieldLabel>Dependencies</FieldLabel><Textarea value={draft.dependencies} onChange={(v) => setDraft({ ...draft, dependencies: v })} rows={2} /></div>
-            {creditEnabled(project) && <CreditSharesEditor
+            {(creditEnabled(project) || (isOwner && (project.creditPoints ?? 0) > 0)) && <CreditSharesEditor
               task={draft}
               onChange={({ shares, mode }) => setDraft({ ...draft, creditShares: shares, creditSharesMode: mode || draft.creditSharesMode || 'auto' })}
               locked={!!project.weightsLocked}
@@ -15097,7 +15097,7 @@ export default function App() {
                 </div>
               )}
               {project && view === 'mindmap' && <MindMapView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} roles={project.__v2?.roles || null} nameOf={meValue?.nameOf || null} onOpenRoles={(f) => setShowRoles(f)} isOwner={isOwner} uid={meValue?.uid || null} />}
-              {project && view === 'outline' && <OutlineView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} scopeProgramId={scopePg} scopeWsId={scopeWs} isOwner={isOwner} roles={project.__v2?.roles || null} me={meValue} people={rolePeople} onChangeRole={(c) => changeRole(project.id, c)} showToast={showToast} />}
+              {project && view === 'outline' && <OutlineView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} scopeProgramId={scopePg} scopeWsId={scopeWs} isOwner={isOwner && !impersonatingAs} roles={project.__v2?.roles || null} me={meValue} people={rolePeople} onChangeRole={(c) => changeRole(project.id, c)} showToast={showToast} />}
               {project && view === 'gantt' && <GanttView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} />}
               {project && view === 'dashboard' && <DashboardView project={project} activity={activity} onTaskClick={(id) => { setSelectedTaskId(id); }} scopeProgramId={scopePg} scopeWsId={scopeWs} onOpenLog={isOwner && !impersonatingAs ? (pid) => setActivityLogFor(pid) : null} showActivity={isOwner && !impersonatingAs} />}
               {project && view === 'decisions' && <DecisionsView project={project} onProjectUpdate={updateProject} teamMembers={teamMembers} author={author} dialogs={dialogs} onActivity={logActivity} initialEditId={initialDecisionEditId} isOwner={isOwner && !impersonatingAs} uid={meValue?.uid || null} scopeProgramId={scope} />}
@@ -15632,7 +15632,8 @@ function RolesModal({ project, roles, me, people = [], focus = null, onChangeRol
 function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author }) {
   const settingsReadOnly = !isOwner && !!project.__v2;
   const [kind, setKind] = useState(projectKind(project));
-  const [opYear, setOpYear] = useState(project.year ?? new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0));
+  const [opYear, setOpYear] = useState(project.year ?? project.creditYear ?? currentYearVN(new Date()));
+  const poolWouldZero = kind === 'operation' && (project.creditPoints ?? 0) > 0 && settingsKindPatch({ kind, year: Number(opYear), creditPoints: project.creditPoints }).creditPoints === 0;
   const yearInvalid = kind === 'operation' && !isValidYear(opYear);
   const [name, setName] = useState(project.name);
   const [opCode, setOpCode] = useState(project.openProjectCode || '');
@@ -15823,7 +15824,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
       openProjectCode: opCode.trim() || null,
       teamMembers: members,
       creditPoints: finalCp,
-      ...settingsKindPatch({ kind, year: Number(opYear), creditPoints: finalCp }),
+      ...settingsKindPatch({ kind: projectKind(project), year: project.year ?? null, creditPoints: finalCp }),
       creditYear,
       weightsLocked,
       weightsLockHistory,
@@ -16059,13 +16060,21 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
     dialogs.alert({ title: 'Remove complete', message: `Removed "${rname}" from ${touched} task occurrence${touched === 1 ? '' : 's'}.` });
   };
 
-  const save = () => {
+  const save = async () => {
     const cpNum = Number(creditPoints);
     const finalCp = (!isNaN(cpNum) && cpNum >= 0) ? cpNum : DEFAULT_CREDIT_POINTS;
     const leadShareNum = Number(projectLeadShare);
     const finalLeadShare = (!isNaN(leadShareNum) && leadShareNum >= 0 && leadShareNum <= 100) ? leadShareNum : 10;
     const webhook = webhookToSave();
     if (webhook === undefined) return; // invalid URL: error shown, modal stays open
+    if (poolWouldZero) {
+      const okZero = await dialogs.confirm({
+        title: 'Set credit pool to 0?',
+        message: "Saving sets this project's credit pool to 0 (Operation from 2027 has no credit).",
+        okLabel: 'Save',
+      });
+      if (!okZero) return;
+    }
     // W3-A3 (O3): lock / unlock is already saved by its own confirm; Save keeps that state.
     onSave({
       ...project,
@@ -16122,6 +16131,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
           </div>
         )}
       </div>
+      {poolWouldZero && <div style={{ marginTop: 6, fontSize: 11, color: TOK.healthRed }}>Saving sets this project's credit pool to 0 (Operation from 2027 has no credit).</div>}
       {yearInvalid && <div style={{ marginTop: 6, fontSize: 11, color: TOK.healthRed }}>Enter a year between 2000 and 2100.</div>}
 
       <div style={{ height: 20 }} />
