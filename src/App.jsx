@@ -58,7 +58,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
-import { projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
+import { creditEnabled, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
@@ -3403,12 +3403,12 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             <div><FieldLabel>Duration (days)</FieldLabel><Input type="number" value={draft.duration ?? ''} onChange={(v) => setDraft({ ...draft, duration: v === '' ? null : Number(v) })} /></div>
             <div><FieldLabel>Key deliverables</FieldLabel><Textarea value={draft.deliverables} onChange={(v) => setDraft({ ...draft, deliverables: v })} rows={3} /></div>
             <div><FieldLabel>Dependencies</FieldLabel><Textarea value={draft.dependencies} onChange={(v) => setDraft({ ...draft, dependencies: v })} rows={2} /></div>
-            <CreditSharesEditor
+            {creditEnabled(project) && <CreditSharesEditor
               task={draft}
               onChange={({ shares, mode }) => setDraft({ ...draft, creditShares: shares, creditSharesMode: mode || draft.creditSharesMode || 'auto' })}
               locked={!!project.weightsLocked}
               isOwner={canSplitCredit}
-            />
+            />}
           </div>
         ) : (
           <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -3430,7 +3430,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             <Row k="Duration" v={task.duration != null ? `${task.duration} days` : '—'} />
             <Row k="Deliverables" v={task.deliverables || '—'} multiline />
             <Row k="Dependencies" v={task.dependencies || '—'} multiline />
-            {(task.creditShares && Object.keys(task.creditShares).length > 0) ? (
+            {!creditEnabled(project) ? null : (task.creditShares && Object.keys(task.creditShares).length > 0) ? (
               <Row k="Credit shares" v={
                 Object.entries(task.creditShares).map(([n, v]) => `${n} ${Math.round(Number(v) * 10) / 10}%`).join(', ')
                 + ((task.creditSharesMode || 'auto') === 'manual' ? ' ✎ Manual' : ' ⚙ Auto')
@@ -3442,7 +3442,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
         )}
 
         {/* Credit Projection panel (v24) */}
-        {(typeof project.creditPoints === 'number' || project.projectLead) && task.status !== 'Dropped' && (() => {
+        {creditEnabled(project) && (typeof project.creditPoints === 'number' || project.projectLead) && task.status !== 'Dropped' && (() => {
           const projectCredits = computeProjectCredits(project, dirIndex);
           const taskRows = projectCredits.breakdown.filter((b) => b.taskId === task.id);
           if (taskRows.length === 0) return null;
@@ -7133,12 +7133,12 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 14 }}>
         {/* HOD 25/11 Q2: one muted line for non-Owners (they cannot act on the pool). */}
-        {!isOwner && typeof project.creditPoints === 'number' && (
+        {creditEnabled(project) && !isOwner && typeof project.creditPoints === 'number' && (
           <div style={{ fontSize: 11.5, color: TOK.muted, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
             {weightsLocked ? <Lock size={13} /> : <Unlock size={13} />} Credit pool: {project.creditPoints} cp · Year {project.creditYear ?? new Date().getFullYear()}
           </div>
         )}
-        {isOwner && (
+        {creditEnabled(project) && isOwner && (
           <div style={{
             padding: '10px 12px', marginBottom: 10, borderRadius: 8,
             background: weightsLocked ? TOK.overdueBg : TOK.programBg,
@@ -7226,7 +7226,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                 ) : pg.functionKey ? (
                   <span style={{ fontSize: 11, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 999, padding: '1px 8px' }}>{functionLabel(pg.functionKey)}</span>
                 ) : null)}
-                <WeightBadge
+                {creditEnabled(project) && <WeightBadge
                   weight={pg.weight}
                   effectiveWeight={pgEffWeight}
                   onChange={(v) => updateProgramWeight(pg.id, v)}
@@ -7234,7 +7234,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                   isOwner={isOwner}
                   label={`program "${pg.name}"`}
                   cpValue={creditInfo.programCp.get(pg.id)}
-                />
+                />}
                 <span style={{ fontSize: 11, color: TOK.programFg, opacity: 0.8 }}>{r.done}/{r.total} · {r.pct}%</span>
                 <div style={{ width: 100, height: 5, background: 'rgba(12,68,124,0.15)', borderRadius: 999, overflow: 'hidden' }}>
                   <div style={{ width: `${r.pct}%`, height: '100%', background: TOK.programFg }} />
@@ -7280,7 +7280,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                             onPick={(toUid) => onChangeRole && onChangeRole({ kind: 'lead', programId: pg.id, wsId: ws.id, fromUid: cur, toUid })} />
                         );
                       })()}
-                      <WeightBadge
+                      {creditEnabled(project) && <WeightBadge
                         weight={ws.weight}
                         effectiveWeight={wsEffWeight}
                         onChange={(v) => updateWorkstreamWeight(pg.id, ws.id, v)}
@@ -7288,7 +7288,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                         isOwner={isOwner}
                         label={`workstream "${ws.name}"`}
                         cpValue={creditInfo.workstreamCp.get(ws.id)}
-                      />
+                      />}
                       <span style={{ fontSize: 11, color: TOK.workstreamFg, opacity: 0.8 }}>{wsR.done}/{wsR.total} · {wsR.pct}%</span>
                       <div style={{ width: 80, height: 4, background: 'rgba(15,110,86,0.2)', borderRadius: 999, overflow: 'hidden' }}>
                         <div style={{ width: `${wsR.pct}%`, height: '100%', background: TOK.workstreamFg }} />
@@ -7327,7 +7327,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                           {t.pic && <span style={{ fontSize: 11, color: TOK.muted, background: TOK.bg, padding: '1px 6px', borderRadius: 4 }}>{t.pic}</span>}
                           {t.end && <span style={{ fontSize: 11, color: over ? TOK.overdueFg : TOK.muted }}>{fmtDateShort(t.end)}</span>}
                           {totalUpdates > 0 && <span style={{ fontSize: 11, color: TOK.muted, display: 'flex', alignItems: 'center', gap: 2 }}><MessageSquare size={10} />{totalUpdates}</span>}
-                          {!dropped && (
+                          {!dropped && creditEnabled(project) && (
                             <span onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex' }}>
                               <WeightBadge
                                 weight={t.weight}
