@@ -58,6 +58,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
+import { projectKind, settingsKindPatch, isValidYear } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
@@ -15601,6 +15602,9 @@ function RolesModal({ project, roles, me, people = [], focus = null, onChangeRol
 
 function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author }) {
   const settingsReadOnly = !isOwner && !!project.__v2;
+  const [kind, setKind] = useState(projectKind(project));
+  const [opYear, setOpYear] = useState(project.year ?? new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0));
+  const yearInvalid = kind === 'operation' && !isValidYear(opYear);
   const [name, setName] = useState(project.name);
   const [opCode, setOpCode] = useState(project.openProjectCode || '');
   const [members, setMembers] = useState(project.teamMembers || []);
@@ -15790,6 +15794,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
       openProjectCode: opCode.trim() || null,
       teamMembers: members,
       creditPoints: finalCp,
+      ...settingsKindPatch({ kind, year: Number(opYear), creditPoints: finalCp }),
       creditYear,
       weightsLocked,
       weightsLockHistory,
@@ -16039,6 +16044,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
       openProjectCode: opCode.trim() || null,
       teamMembers: members,
       creditPoints: finalCp,
+      ...settingsKindPatch({ kind, year: Number(opYear), creditPoints: finalCp }),
       creditYear,
       weightsLocked,
       weightsLockHistory,
@@ -16069,7 +16075,32 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
         Used in the Excel template when exporting action items for OpenProject upload. Leave blank if you'll fill it in manually later.
       </div>
 
+      <div style={{ height: 16 }} />
+      <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ flex: 1 }}>
+          <FieldLabel>Kind</FieldLabel>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} disabled={!isOwner}
+            style={{ fontFamily: FONT_STACK, fontSize: 13, width: '100%', padding: '8px 10px', border: '1px solid ' + TOK.lineStrong, borderRadius: 7, background: TOK.surface, color: TOK.ink, opacity: isOwner ? 1 : 0.7 }}>
+            <option value="change">Change project</option>
+            <option value="operation">Operation (yearly)</option>
+          </select>
+        </div>
+        {kind === 'operation' && (
+          <div style={{ width: 120 }}>
+            <FieldLabel>Year</FieldLabel>
+            <input type="number" value={opYear} onChange={(e) => setOpYear(e.target.value)} disabled={!isOwner} min={2000} max={2100}
+              style={{ fontFamily: FONT_STACK, fontSize: 13, width: '100%', padding: '8px 10px', border: '1px solid ' + TOK.lineStrong, borderRadius: 7, background: TOK.surface, color: TOK.ink, opacity: isOwner ? 1 : 0.7 }} />
+          </div>
+        )}
+      </div>
+      {yearInvalid && <div style={{ marginTop: 6, fontSize: 11, color: TOK.healthRed }}>Enter a year between 2000 and 2100.</div>}
+
       <div style={{ height: 20 }} />
+      {kind === 'operation' ? (
+        <div style={{ fontSize: 12, color: TOK.muted, lineHeight: 1.5, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.bg }}>
+          Operation projects have no credit pool. Credit comes from Key Results (coming in 2027).
+        </div>
+      ) : (
       <div style={{ border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.bg }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <FieldLabel>⚖ Credit allocation</FieldLabel>
@@ -16174,6 +16205,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
           </div>
         )}
       </div>
+      )}
 
       <div style={{ height: 20 }} />
       <div style={{
@@ -16617,7 +16649,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
 
       <div style={{ marginTop: 20, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Btn onClick={onClose}>{settingsReadOnly ? 'Close' : 'Cancel'}</Btn>
-        {!settingsReadOnly && <Btn variant="primary" disabled={!name.trim()} onClick={save}>Save</Btn>}
+        {!settingsReadOnly && <Btn variant="primary" disabled={!name.trim() || yearInvalid} onClick={save}>Save</Btn>}
       </div>
     </Modal>
   );
