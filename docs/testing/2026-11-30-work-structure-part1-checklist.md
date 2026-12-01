@@ -13,4 +13,5 @@ Spec: `docs/superpowers/specs/2026-11-30-work-structure-design.md`, Part 1. Run 
 | 7 | Sign in (or View as) a PM of a program and open Project settings. | Kind / Year are not editable for the PM. | |
 | 8 | Reload the app. Open Portfolio as the start page. | Portfolio loads and does not load the closed projects (no wait for them). | |
 | 9 | If a project is closed: expand "Closed projects" in the sidebar and open one. | It loads on demand and opens normally. | |
+| 9a | Reload the app (lands on Portfolio), then ⋯ → New project. Open "Start from". | "Loading closed projects…" shows briefly, then "Copy structure from" lists the closed project(s); copying one creates the new project with its programs / work streams. | |
 | 10 | Open Credits, year 2026 again; compare with the screenshot from step 1. | Numbers identical (hiding credit in Operation is display only). | |

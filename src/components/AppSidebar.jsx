@@ -27,6 +27,10 @@ export default function AppSidebar({ model, view, currentId, myWorkCount = 0, au
   const [showPrev, setShowPrev] = useState(false);
   if (!open) return null;
   const inProject = isProjectView(view);
+  // The group holding the open project stays expanded, so its row is visible.
+  const holdsCurrent = (list) => inProject && list.some((p) => p.id === currentId);
+  const prevOpen = showPrev || holdsCurrent(model.operationPrevious);
+  const closedOpen = showClosed || holdsCurrent(model.closed);
   const anyActive = model.change.length + model.operationCurrent.length + model.operationPrevious.length > 0;
   const renderProject = (p) => (
     <Item key={p.id} active={inProject && currentId === p.id} onClick={() => onProject(p.id)} title={`${p.name} · ${p.dot.title}`}>
@@ -74,20 +78,20 @@ export default function AppSidebar({ model, view, currentId, myWorkCount = 0, au
         {model.operationCurrent.map(renderProject)}
         {model.operationPrevious.length > 0 && (
           <>
-            <Item onClick={() => setShowPrev(!showPrev)}>
-              {showPrev ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            <Item onClick={() => setShowPrev(!prevOpen)}>
+              {prevOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
               <span style={{ color: NAV.muted }}>Previous years ({model.operationPrevious.length})</span>
             </Item>
-            {showPrev && model.operationPrevious.map(renderProject)}
+            {prevOpen && model.operationPrevious.map(renderProject)}
           </>
         )}
         {model.closed.length > 0 && (
           <>
-            <Item onClick={() => setShowClosed(!showClosed)}>
-              {showClosed ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            <Item onClick={() => setShowClosed(!closedOpen)}>
+              {closedOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
               <span style={{ color: NAV.muted }}>Closed projects ({model.closed.length})</span>
             </Item>
-            {showClosed && model.closed.map((p) => (
+            {closedOpen && model.closed.map((p) => (
               <Item key={p.id} active={inProject && currentId === p.id} onClick={() => onProject(p.id)}>
                 <span style={{ width: 8, flex: 'none' }} /><span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: NAV.muted }}>{p.name}</span>
               </Item>

@@ -56,8 +56,13 @@ describe('nav model', () => {
   it('NM-4b closed list includes a closed project not loaded yet (name from meta.names)', () => {
     const projects = { a: proj('a', []), b: proj('b', [], { lifecycle: 'closed' }) };
     const m = navModel({ tier: 'owner', projects, activeIds: ['a'], closedIds: ['b', 'c', 'd'], names: { b: 'Old B', c: 'Closed C' }, now: NOW });
-    expect(m.closed).toEqual([{ id: 'b', name: 'B' }, { id: 'c', name: 'Closed C' }]);
+    expect(m.closed).toEqual([{ id: 'b', name: 'B' }, { id: 'c', name: 'Closed C' }, { id: 'd', name: '(unnamed)' }]);
     expect(m.change.map((p) => p.id)).toEqual(['a']);
+  });
+
+  it('NM-4c closed project with no name anywhere is still listed as (unnamed)', () => {
+    const m = navModel({ tier: 'owner', projects: {}, activeIds: [], closedIds: ['x'], names: {}, now: NOW });
+    expect(m.closed).toEqual([{ id: 'x', name: '(unnamed)' }]);
   });
 
   it('NM-5 View as: only My Work, no projects, no management', () => {

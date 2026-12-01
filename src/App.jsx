@@ -13185,6 +13185,8 @@ export default function App() {
   const currentIdRef = useRef(currentId);
   currentIdRef.current = currentId;
   const [view, setView] = useState(null); // resolved by effect once meta+author load (v30)
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [activityLogFor, setActivityLogFor] = useState(null);
   const [showReplacePerson, setShowReplacePerson] = useState(false); // W3-D2: null = closed, '' = all projects, pid
   const [selectedTaskId, setSelectedTaskId] = useState(null);
@@ -13662,7 +13664,9 @@ export default function App() {
         if (boot.status !== 'ok' || !Array.isArray(boot.meta?.projectIds)) return;
         const ids = boot.meta.projectIds;
         // S13: refresh only projects already loaded; closed ones not opened stay unloaded.
-        const loadedIds = ids.filter((pid) => projectsRef.current[pid]);
+        // M5: loaded closed projects are re-read only when one is open or the view needs every project.
+        const loadedIds = ids.filter((pid) => projectsRef.current[pid]
+          && (!isClosedProject(projectsRef.current[pid]) || pid === currentIdRef.current || needsAllProjects(viewRef.current)));
         const reads = await Promise.all(loadedIds.map((pid) => peekProject(pid)));
         // Synchronous: a project with a queued / held save, or a write that started while
         // the read was in flight (commit() false), keeps its local copy and the shim state
@@ -14652,16 +14656,17 @@ export default function App() {
   };
 
   const switchSeq = useRef(0);
+  /** Resolves true when it switched, false when ignored (stale click) or the project could not be loaded. */
   const switchProject = async (id) => {
-    if (!id || !meta) return;
+    if (!id || !meta) return false;
     const seq = ++switchSeq.current;
     // S13: a closed project is loaded when it is opened (before the scope is worked out).
     if (id !== '__all__' && !projectsRef.current[id]) {
       await ensureLoaded([id]);
-      if (seq !== switchSeq.current) return; // a later click won: ignore this one
+      if (seq !== switchSeq.current) return false; // a later click won: ignore this one
       if (!projectsRef.current[id]) {
         showToast(`Couldn't load ${metaRef.current?.names?.[id] || 'this project'}. Try again.`);
-        return;
+        return false;
       }
     }
     setCurrentId(id);
@@ -14671,6 +14676,7 @@ export default function App() {
     setActivityLoadedId(null);
     rememberCurrentProject(id);
     setMeta((prev) => (prev ? { ...prev, currentProjectId: id } : prev));
+    return true;
   };
 
   // C1: load the activity log only when a view that shows it is open.
@@ -14754,6 +14760,9 @@ export default function App() {
 
   const createNewProject = async (name, sourceId = null) => {
     // G4: "Copy structure from": programs, work streams, weights and roles of the source; no tasks.
+    // S13: the source must be loaded (a closed project may not be).
+    if (sourceId && !projectsRef.current[sourceId]) await ensureLoaded([sourceId]);
+    if (sourceId && !projectsRef.current[sourceId]) { showToast(`Couldn't load ${meta?.names?.[sourceId] || 'the source project'}. Try again.`); return; }
     const src = sourceId ? projectsRef.current[sourceId] : null;
     const copied = src ? copyStructure(src, { idOf: (k) => uid(k), roles: src.__v2?.roles || null }) : { programs: [], roleMoves: [] };
     const p = {
@@ -14953,7 +14962,7 @@ export default function App() {
     if (next && !projects[next]) ensureLoaded([next]);
     const m2 = { ...meta, projectIds: remaining, currentProjectId: next };
     setMeta(m2); await saveMeta(m2);
-    const np = { ...projects }; delete np[project.id]; setProjects(np);
+    setProjects((prev) => { const np = { ...prev }; delete np[project.id]; return np; });
     setCurrentId(next);
     setActivity([]); setActivityLoadedId(null);
     showToast(`Deleted project "${project.name}"`);
@@ -15007,7 +15016,7 @@ export default function App() {
   };
   const goProject = async (id) => {
     setNavDrawer(false);
-    if (id !== currentId) await switchProject(id);
+    if (id !== currentId && !(await switchProject(id))) return;
     setView(viewAfterProjectClick(view, readPlanView()));
   };
   const inProjectView = isProjectView(view);
@@ -15347,7 +15356,7 @@ export default function App() {
               // Import (workspace Owner only)
               ...(isOwner ? [
                 { separator: true },
-                { label: 'New project…', icon: <Plus size={13} />, onClick: () => setShowNewProject(true) },
+                { label: 'New project…', icon: <Plus size={13} />, onClick: () => { ensureAllLoaded({ showLoading: true }); setShowNewProject(true); } },
                 { label: 'Import Excel…', icon: <FileUp size={13} />, onClick: () => setShowImport(true) },
                 { label: 'Restore from JSON…', icon: <Upload size={13} />, onClick: () => fileInputRef.current?.click() },
               ] : []),
@@ -15373,7 +15382,7 @@ export default function App() {
         )}
 
         {showNewProject && (
-          <NewProjectModal projects={projects} projectIds={meta?.projectIds || []} onClose={() => setShowNewProject(false)} onCreate={createNewProject} />
+          <NewProjectModal projects={projects} projectIds={meta?.projectIds || []} loading={loadingClosed} onClose={() => setShowNewProject(false)} onCreate={createNewProject} />
         )}
         {showImport && (
           <ImportModal onClose={() => setShowImport(false)} onImport={handleFileImport} />
@@ -16801,7 +16810,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
   );
 }
 
-function NewProjectModal({ projects = {}, projectIds = [], onClose, onCreate }) {
+function NewProjectModal({ projects = {}, projectIds = [], loading = false, onClose, onCreate }) {
   const [name, setName] = useState('');
   const [sourceId, setSourceId] = useState('');
   const submit = () => { if (name.trim()) onCreate(name, sourceId || null); };
@@ -16817,6 +16826,7 @@ function NewProjectModal({ projects = {}, projectIds = [], onClose, onCreate }) 
       <select value={sourceId} onChange={(e) => pickSource(e.target.value)}
         style={{ width: '100%', marginBottom: 6, padding: '6px 8px', fontFamily: FONT_STACK, fontSize: 13, border: '1px solid ' + TOK.line, borderRadius: 6, background: TOK.surface, color: TOK.ink }}>
         <option value="">Empty project</option>
+        {loading && <option value="" disabled>Loading closed projects…</option>}
         {projectIds.filter((id) => projects[id]).map((id) => <option key={id} value={id}>Copy structure from: {projects[id].name}</option>)}
       </select>
       <p style={{ margin: '0 0 12px', fontSize: 12, color: TOK.muted, lineHeight: 1.5 }}>

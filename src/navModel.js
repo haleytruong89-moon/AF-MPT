@@ -62,9 +62,8 @@ export function navModel({ tier, impersonating = false, projects = {}, activeIds
     operationCurrent: g.operationCurrent.map(item),
     operationPrevious: g.operationPrevious.map(item),
     // S13: closed projects may not be loaded yet; their name comes from meta.names. Loaded name wins.
-    closed: closedIds
-      .filter((id) => projects[id] || names[id])
-      .map((id) => ({ id, name: projects[id]?.name || names[id] || '(unknown)' })),
+    // closedIds come from meta.projectIds, so every id is listed (no name -> '(unnamed)').
+    closed: closedIds.map((id) => ({ id, name: projects[id]?.name || names[id] || '(unnamed)' })),
   };
 }
 
