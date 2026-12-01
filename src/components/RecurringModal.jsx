@@ -1,11 +1,11 @@
 // Recurring task templates of an Operation project (Owner). Plan docs/superpowers/plans/2026-12-01-work-structure-part2.md,
-// Task 3 (templates). Templates are the project-doc field `recurring` (R-d); every Save / Remove writes the whole
+// Tasks 3 (templates) and 4 (create a quarter of tasks: preview, then onGenerate re-runs on the latest tree). Templates are the project-doc field `recurring` (R-d); every Save / Remove writes the whole
 // array once through onSave. Modal (App's dialog shell) and idOf (App's uid) come in as props: no App.jsx import.
 import { useMemo, useState } from 'react';
 import { Edit2, Plus, Trash2 } from 'lucide-react';
 import { TOK, FONT_STACK } from '../theme.js';
-import { FREQUENCIES, describeRule, validateTemplate } from '../recurring.js';
-import { functionLabel } from '../workStructure.js';
+import { FREQUENCIES, describeRule, validateTemplate, generateQuarter, generationInputs, periodLabel } from '../recurring.js';
+import { functionLabel, currentYearVN, isValidYear } from '../workStructure.js';
 
 const FREQ_LABEL = { monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
@@ -50,19 +50,65 @@ function templateOf(d, id) {
   };
 }
 
+const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const shortDate = (isoDate) => { const [, m, d] = isoDate.split('-').map(Number); return `${d} ${MONTHS[m - 1]}`; };
+// Current quarter at UTC+7 when the project year is the current VN year, else Q1.
+function defaultQuarter(year, now = new Date()) {
+  if (year !== currentYearVN(now)) return 'Q1';
+  const month = new Date(now.getTime() + 7 * 3600 * 1000).getUTCMonth();
+  return QUARTERS[Math.floor(month / 3)];
+}
+
 const programText = (pg) => (pg.functionKey ? `${pg.name} (${functionLabel(pg.functionKey)})` : pg.name);
 
-export function RecurringModal({ Modal, project, people = [], onSave, onClose, dialogs, idOf }) {
+export function RecurringModal({ Modal, project, people = [], onSave, onGenerate, onClose, dialogs, idOf }) {
   const templates = useMemo(() => (Array.isArray(project.recurring) ? project.recurring : []), [project.recurring]);
   const programs = project.programs || [];
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
+  const year = isValidYear(project.year) ? Number(project.year) : null;
+  const [quarter, setQuarter] = useState(() => defaultQuarter(year));
+  const [previewQ, setPreviewQ] = useState(null);
 
   const nameOfUid = useMemo(() => new Map(people.map((p) => [p.uid, p.name])), [people]);
   const where = (t) => {
     const pg = programs.find((x) => x.id === t.programId);
     const ws = pg && (pg.workstreams || []).find((x) => x.id === t.workstreamId);
     return { pg, ws, text: `${pg ? pg.name : '(program missing)'} › ${ws ? ws.name : '(work stream missing)'}` };
+  };
+
+  // Preview of the chosen quarter on the tree shown (the create re-runs on the latest tree in App).
+  const preview = useMemo(() => {
+    if (!previewQ || year == null) return null;
+    const { existing, wsExists } = generationInputs(project);
+    let n = 0;
+    const r = generateQuarter({ templates, existing, year, quarter: previewQ, nameOfUid: (u) => nameOfUid.get(u) || null, wsExists, idOf: (k) => `${k}_preview${++n}` });
+    const byId = new Map(templates.map((t) => [t.id, t]));
+    const nameOf = (id) => byId.get(id)?.name || id;
+    const lines = [];
+    for (const c of r.create) {
+      const t = byId.get(c.task.recurringId);
+      const item = `${periodLabel(t.frequency, c.task.period)} (due ${shortDate(c.task.end)})`;
+      const last = lines[lines.length - 1];
+      if (last && last.id === t.id) last.items.push(item);
+      else lines.push({ id: t.id, name: t.name, items: [item] });
+    }
+    const skippedBy = (reason) => r.skipped.filter((x) => x.reason === reason);
+    return {
+      count: r.create.length,
+      lines,
+      exists: skippedBy('exists').map((x) => { const t = byId.get(x.templateId); return `${t.name} ${periodLabel(t.frequency, x.period)}`; }),
+      inactive: skippedBy('inactive').map((x) => nameOf(x.templateId)),
+      noWs: skippedBy('no-workstream').map((x) => nameOf(x.templateId)),
+      invalid: skippedBy('invalid').map((x) => nameOf(x.templateId)),
+      noPic: r.noPic.map(nameOf),
+    };
+  }, [previewQ, year, project, templates, nameOfUid]);
+  const create = async () => {
+    if (!preview || !preview.count || busy) return;
+    setBusy(true);
+    try { await onGenerate(previewQ); setPreviewQ(null); } finally { setBusy(false); }
   };
 
   const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
@@ -213,6 +259,45 @@ export function RecurringModal({ Modal, project, people = [], onSave, onClose, d
             </div>
           </div>
         )}
+
+        <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid ' + TOK.line }}>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Create tasks for a quarter</div>
+          {year == null ? (
+            <div style={{ fontSize: 12.5, color: TOK.muted }}>Set the project year in Project settings first.</div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <select style={field} value={quarter} aria-label="Quarter" onChange={(e) => { setQuarter(e.target.value); setPreviewQ(null); }}>
+                {QUARTERS.map((q) => <option key={q} value={q}>{q} {year}</option>)}
+              </select>
+              <button type="button" style={btn} disabled={busy || templates.length === 0} onClick={() => setPreviewQ(quarter)}>Preview</button>
+              {templates.length === 0 && <span style={{ fontSize: 12, color: TOK.muted }}>Add a template first.</span>}
+            </div>
+          )}
+          {preview && (
+            <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
+              <div style={{ fontWeight: 600 }}>{preview.count} task{preview.count === 1 ? '' : 's'} will be created</div>
+              {preview.lines.map((l) => <div key={l.id}>• {l.name}: {l.items.join(', ')}</div>)}
+              {(preview.exists.length > 0 || preview.inactive.length > 0 || preview.noWs.length > 0 || preview.invalid.length > 0) && (
+                <div style={{ marginTop: 6, color: TOK.muted }}>
+                  <div style={{ fontWeight: 600 }}>Skipped</div>
+                  {preview.exists.length > 0 && <div>Already exist: {preview.exists.join(', ')}</div>}
+                  {preview.inactive.length > 0 && <div>Inactive: {preview.inactive.join(', ')}</div>}
+                  {preview.noWs.length > 0 && <div>Work stream missing: {preview.noWs.join(', ')}</div>}
+                  {preview.invalid.length > 0 && <div>Invalid template: {preview.invalid.join(', ')}</div>}
+                </div>
+              )}
+              {preview.noPic.length > 0 && (
+                <div style={{ marginTop: 6, color: TOK.danger }}>No PIC (not in People directory): {preview.noPic.join(', ')}</div>
+              )}
+              <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
+                <button type="button" style={{ ...primary, opacity: preview.count === 0 || busy ? 0.55 : 1, cursor: preview.count === 0 || busy ? 'not-allowed' : 'pointer' }} disabled={preview.count === 0 || busy} onClick={create}>
+                  Create {preview.count} task{preview.count === 1 ? '' : 's'}
+                </button>
+                <button type="button" style={btn} disabled={busy} onClick={() => setPreviewQ(null)}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   );

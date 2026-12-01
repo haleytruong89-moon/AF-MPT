@@ -63,7 +63,7 @@ import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutco
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
 import { RecurringModal } from './components/RecurringModal';
-import { diffTemplates } from './recurring.js';
+import { diffTemplates, generateQuarter, generationInputs, appendGenerated } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
 import { taskUrl, parseDeepLink } from './deepLink';
 import { RolePicker } from './components/RolePicker';
@@ -14774,6 +14774,21 @@ export default function App() {
     logActivityForProject(pid, { type: 'recurring_changed', description: `Recurring templates: ${templates.length} (added ${added}, changed ${changed}, removed ${removed})` });
     showToast('Recurring templates saved');
   };
+  // Task 4: re-run on the latest tree (not the modal's preview); one save, idempotent on (recurringId, period).
+  const generateRecurring = (pid, quarter) => {
+    const latest = getLatestProject(pid);
+    if (!latest || !latest.__v2 || !isOwner || impersonatingAs || !isValidYear(latest.year)) return 0;
+    const year = Number(latest.year);
+    const { existing, wsExists } = generationInputs(latest);
+    const nameOfUid = (u) => recurringPeople.find((x) => x.uid === u)?.name || null;
+    const r = generateQuarter({ templates: Array.isArray(latest.recurring) ? latest.recurring : [], existing, year, quarter, nameOfUid, wsExists, idOf: (k) => uid(k) });
+    const n = r.create.length;
+    if (!n) { showToast('Nothing to create: these tasks already exist.'); return 0; }
+    updateProject(appendGenerated(latest, r.create));
+    logActivityForProject(pid, { type: 'recurring_generated', description: `Created ${n} recurring tasks for ${quarter} ${year}` });
+    showToast(`Created ${n} task${n === 1 ? '' : 's'}`);
+    return n;
+  };
   const reopenProject = async (pid) => {
     const p = projectsRef.current[pid];
     if (!p || !isOwner || impersonatingAs) return;
@@ -15469,7 +15484,7 @@ export default function App() {
         )}
         {showRecurring && project?.__v2 && isOwner && !impersonatingAs && projectKind(project) === 'operation' && (
           <RecurringModal Modal={Modal} project={project} people={recurringPeople} dialogs={dialogs} idOf={uid}
-            onSave={(templates) => saveRecurring(project.id, templates)} onClose={() => setShowRecurring(false)} />
+            onSave={(templates) => saveRecurring(project.id, templates)} onGenerate={(q) => generateRecurring(project.id, q)} onClose={() => setShowRecurring(false)} />
         )}
         {showProjectSettings && project && (
           <ProjectSettingsModal

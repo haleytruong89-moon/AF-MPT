@@ -210,3 +210,43 @@ export function diffTemplates(before, after) {
   const removed = [...old.keys()].filter((id) => !ids.has(id)).length;
   return { added, changed, removed };
 }
+
+/** Inputs of generateQuarter taken from a project tree: every task's (recurringId, period), any status. */
+export function generationInputs(tree) {
+  const existing = [];
+  const wsIds = new Set();
+  for (const pg of tree?.programs || []) {
+    for (const ws of pg.workstreams || []) {
+      wsIds.add(ws.id);
+      for (const t of ws.tasks || []) if (t && t.recurringId) existing.push({ recurringId: t.recurringId, period: t.period });
+    }
+  }
+  return { existing, wsExists: (id) => wsIds.has(id) };
+}
+
+/**
+ * New tree with each created task appended at the end of its work stream. Work streams and
+ * programs without new tasks keep their identity; an unknown work stream id is ignored.
+ */
+export function appendGenerated(tree, create) {
+  const byWs = new Map();
+  for (const c of create || []) {
+    if (!byWs.has(c.workstreamId)) byWs.set(c.workstreamId, []);
+    byWs.get(c.workstreamId).push(c.task);
+  }
+  if (!byWs.size) return tree;
+  let changed = false;
+  const programs = (tree.programs || []).map((pg) => {
+    let pgChanged = false;
+    const workstreams = (pg.workstreams || []).map((ws) => {
+      const add = byWs.get(ws.id);
+      if (!add) return ws;
+      pgChanged = true;
+      return { ...ws, tasks: [...(ws.tasks || []), ...add] };
+    });
+    if (!pgChanged) return pg;
+    changed = true;
+    return { ...pg, workstreams };
+  });
+  return changed ? { ...tree, programs } : tree;
+}

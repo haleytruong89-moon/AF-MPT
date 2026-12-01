@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   FREQUENCIES, periodEnd, periodLabel, addWorkingDays, dueDate, validateTemplate,
-  periodsDueInQuarter, generateQuarter, remapTemplates, describeRule, diffTemplates,
+  periodsDueInQuarter, generateQuarter, remapTemplates, describeRule, diffTemplates, appendGenerated, generationInputs,
 } from '../../src/recurring.js';
 
 const md = (monthsAfter, day) => ({ type: 'monthDay', monthsAfter, day });
@@ -177,5 +177,49 @@ describe('diffTemplates', () => {
     expect(diffTemplates([a, b, c], [a, { ...b, estHours: 3 }, tpl({ id: 'd' })])).toEqual({ added: 1, changed: 1, removed: 1 });
     expect(diffTemplates(undefined, [a])).toEqual({ added: 1, changed: 0, removed: 0 });
     expect(diffTemplates([a], [a])).toEqual({ added: 0, changed: 0, removed: 0 });
+  });
+});
+
+describe('appendGenerated', () => {
+  const tree = () => ({
+    id: 'P', name: 'Op',
+    programs: [
+      { id: 'p1', workstreams: [{ id: 'w1', tasks: [{ id: 'a' }] }, { id: 'w2', tasks: [] }] },
+      { id: 'p2', workstreams: [{ id: 'w3', tasks: [{ id: 'c' }] }] },
+    ],
+  });
+  it('appends at the end of each work stream, leaves others untouched, ignores unknown', () => {
+    const t = tree();
+    const out = appendGenerated(t, [
+      { workstreamId: 'w1', task: { id: 'n1' } },
+      { workstreamId: 'w2', task: { id: 'n2' } },
+      { workstreamId: 'w1', task: { id: 'n3' } },
+      { workstreamId: 'zz', task: { id: 'n4' } },
+    ]);
+    expect(out.programs[0].workstreams[0].tasks.map((x) => x.id)).toEqual(['a', 'n1', 'n3']);
+    expect(out.programs[0].workstreams[1].tasks.map((x) => x.id)).toEqual(['n2']);
+    expect(out.programs[1]).toBe(t.programs[1]);
+    expect(t.programs[0].workstreams[0].tasks).toHaveLength(1); // input not mutated
+    expect(JSON.stringify(out)).not.toContain('n4');
+  });
+  it('nothing to create (or only unknown) returns the same tree', () => {
+    const t = tree();
+    expect(appendGenerated(t, [])).toBe(t);
+    expect(appendGenerated(t, [{ workstreamId: 'zz', task: { id: 'x' } }])).toBe(t);
+  });
+});
+
+describe('generationInputs', () => {
+  it('collects (recurringId, period) of every task incl. dropped, and the work streams', () => {
+    const t = { programs: [{ id: 'p1', workstreams: [{ id: 'w1', tasks: [
+      { id: 'a', recurringId: 'r1', period: '2027-01', status: 'Dropped' }, { id: 'b' },
+    ] }] }] };
+    const { existing, wsExists } = generationInputs(t);
+    expect(existing).toEqual([{ recurringId: 'r1', period: '2027-01' }]);
+    expect(wsExists('w1')).toBe(true);
+    expect(wsExists('w9')).toBe(false);
+    const g = generateQuarter({ templates: [tpl({ id: 'r1' })], existing, year: 2027, quarter: 'Q1', nameOfUid: () => null, wsExists, idOf });
+    expect(g.create.map((c) => c.task.period)).toEqual(['2026-12', '2027-02']);
+    expect(g.skipped).toEqual([{ templateId: 'r1', period: '2027-01', reason: 'exists' }]);
   });
 });
