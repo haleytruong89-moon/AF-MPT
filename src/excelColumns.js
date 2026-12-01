@@ -32,3 +32,16 @@ export function exportFileStem(projectName, scopeName = null) {
   const safe = (s) => String(s || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '');
   return scopeName ? `${safe(projectName)}_${safe(scopeName)}` : safe(projectName);
 }
+
+/** Export cell for the "Est. hours" column: the number, or ''. */
+export function estHoursCell(task) {
+  const v = task && task.estHours;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : '';
+}
+
+/** Import: a number >= 0 (or numeric string), else null (ignored). */
+export function parseEstHours(raw) {
+  if (raw == null || (typeof raw === 'string' && raw.trim() === '')) return null;
+  const n = typeof raw === 'number' ? raw : Number(String(raw).trim().replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}

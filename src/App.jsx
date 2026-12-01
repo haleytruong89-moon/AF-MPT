@@ -39,7 +39,7 @@ import { recentlyApprovedSent, pendingDeadlineSent, lastDeadlineResolution, dead
 import { filterActivity, activityTypes } from './activityFilter.js';
 import { planActivityAppend } from './activityLog';
 import { meetingTaskLists, takeWithMore } from './meetingLists.js';
-import { extraTaskColumns, exportFileStem } from './excelColumns.js';
+import { extraTaskColumns, exportFileStem, estHoursCell, parseEstHours } from './excelColumns.js';
 import { clampPanelWidth, autoRows, isBriefingDismissed, dismissBriefing, lastSeenMyWork, markMyWorkSeenLocal, readPlanView, writePlanView, readScope, writeScope, readNavHidden, writeNavHidden } from './uiPrefs';
 import { uiTier, canSeeView, landingFor, isPlanView, PLAN_VIEWS } from './tabsByRole.js';
 import { createHeldEffects, changedItemLabels } from './afterSave.js';
@@ -62,6 +62,8 @@ import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYe
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
+import { RecurringModal } from './components/RecurringModal';
+import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
 import { taskUrl, parseDeepLink } from './deepLink';
 import { RolePicker } from './components/RolePicker';
@@ -1140,6 +1142,7 @@ const COL = {
   start: ['Start date', 'Start', 'start'],
   end: ['End date', 'End', 'end'],
   duration: ['Durations', 'Duration', 'duration'],
+  estHours: ['Est. hours', 'Est hours', 'Estimated hours'],
   deliverables: ['Key Deliverables', 'Deliverables', 'deliverables'],
   dependencies: ['Dependencies', 'Depends on', 'dependencies'],
   references: ['References', 'Refs', 'Wiki', 'references'],
@@ -1229,6 +1232,7 @@ async function parseExcelFile(file, dirIndex = null) {
       start: normDate(pickCol(r, COL.start)),
       end: normDate(pickCol(r, COL.end)),
       duration: (() => { const v = pickCol(r, COL.duration); if (v == null || v === '') return null; const n = Number(v); return isNaN(n) ? null : n; })(),
+      ...(parseEstHours(pickCol(r, COL.estHours)) != null ? { estHours: parseEstHours(pickCol(r, COL.estHours)) } : {}),
       deliverables: pickCol(r, COL.deliverables),
       dependencies: pickCol(r, COL.dependencies),
       references: parseReferencesCell(pickCol(r, COL.references), 'Import'),
@@ -1257,6 +1261,7 @@ function projectToExcelBlob(project, { nameOf } = {}) {
           'Start date': t.start || '',
           'End date': t.end || '',
           'Durations': t.duration ?? '',
+          'Est. hours': estHoursCell(t),
           'Key Deliverables': sanitizeCell(t.deliverables || ''),
           'Dependencies': sanitizeCell(t.dependencies || ''),
           'References': sanitizeCell((t.references || []).map((r) => `${r.url} | ${r.title || ''}`).join('; ')),
@@ -1566,9 +1571,9 @@ function CopyHelperModal({ html, title, gmailUrl, onClose, attachmentName }) {
   );
 }
 
-function Input({ value, onChange, placeholder, type = 'text', autoFocus, style = {}, onKeyDown }) {
+function Input({ value, onChange, placeholder, type = 'text', autoFocus, style = {}, onKeyDown, min, step }) {
   return (
-    <input type={type} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} onKeyDown={onKeyDown}
+    <input type={type} min={min} step={step} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} onKeyDown={onKeyDown}
       style={{ fontFamily: FONT_STACK, fontSize: 13, width: '100%', padding: '8px 10px', border: '1px solid ' + TOK.lineStrong, borderRadius: 7, background: TOK.surface, color: TOK.ink, outline: 'none', ...style }}
       onFocus={(e) => e.target.style.borderColor = TOK.accent}
       onBlur={(e) => e.target.style.borderColor = TOK.lineStrong} />
@@ -2989,6 +2994,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
     const editedDraft = { ...draft };
     for (const f of LIVE_FIELDS) delete editedDraft[f];
     let toSave = { ...task, ...editedDraft };
+    if (toSave.estHours == null) delete toSave.estHours; // emptied: remove the key, never store null
     if (draft.end !== task.end) {
       toSave = logDeadlineChange(toSave, draft.end, author);
     }
@@ -3401,6 +3407,9 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
               )}
             </div>
             <div><FieldLabel>Duration (days)</FieldLabel><Input type="number" value={draft.duration ?? ''} onChange={(v) => setDraft({ ...draft, duration: v === '' ? null : Number(v) })} /></div>
+            {(!isV2 || canDates) && (
+              <div><FieldLabel>Est. hours</FieldLabel><Input type="number" min={0} step={0.5} value={draft.estHours ?? ''} onChange={(v) => setDraft({ ...draft, estHours: v === '' ? null : Math.max(0, Number(v)) })} /></div>
+            )}
             <div><FieldLabel>Key deliverables</FieldLabel><Textarea value={draft.deliverables} onChange={(v) => setDraft({ ...draft, deliverables: v })} rows={3} /></div>
             <div><FieldLabel>Dependencies</FieldLabel><Textarea value={draft.dependencies} onChange={(v) => setDraft({ ...draft, dependencies: v })} rows={2} /></div>
             {(creditEnabled(project) || (isOwner && (project.creditPoints ?? 0) > 0)) && <CreditSharesEditor
@@ -3428,6 +3437,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             )}
             <Row k="Deadline" v={(task.deadlineType || DEFAULT_DEADLINE_TYPE) === 'hard' ? '🔒 Hard deadline' : '🎯 Soft target'} />
             <Row k="Duration" v={task.duration != null ? `${task.duration} days` : '—'} />
+            {task.estHours != null && <Row k="Est. hours" v={`${task.estHours} h`} />}
             <Row k="Deliverables" v={task.deliverables || '—'} multiline />
             <Row k="Dependencies" v={task.dependencies || '—'} multiline />
             {!creditEnabled(project) ? null : (task.creditShares && Object.keys(task.creditShares).length > 0) ? (
@@ -13189,6 +13199,7 @@ export default function App() {
   viewRef.current = view;
   const [activityLogFor, setActivityLogFor] = useState(null);
   const [showReplacePerson, setShowReplacePerson] = useState(false); // W3-D2: null = closed, '' = all projects, pid
+  const [showRecurring, setShowRecurring] = useState(false); // Work structure part 2: recurring templates (Owner, Operation v2)
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [toast, setToast] = useState(null);
   const [activity, setActivity] = useState([]);
@@ -13599,6 +13610,15 @@ export default function App() {
   const rolePeople = useMemo(() => (project?.__v2
     ? rolePickerPeople({ dirEntries, memberUids: v2MemberUidsNow(project.id), isOwner })
     : []), [project, dirEntries, isOwner]);
+  // Recurring templates: active directory people with a uid; name = the string PIC pickers store (R-i).
+  // ambiguous (review M2): the name does not resolve to this person in the directory (shared name).
+  const recurringPeople = useMemo(() => (dirEntries || []).filter((e) => e && e.uid && e.status !== 'deactivated')
+    .map((e) => {
+      const name = e.displayName || e.email;
+      const cp = dirIndex ? canonicalPerson(dirIndex, name) : null;
+      return { uid: e.uid, name, ambiguous: !!cp && !(cp.known && cp.id === String(e.email || '').toLowerCase()) };
+    })
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi')), [dirEntries, dirIndex]);
 
   // P2.3: Owner-only notice, once per project, when a v2 project loaded with orphans.
   const orphanToastShown = useRef(new Set());
@@ -14750,6 +14770,52 @@ export default function App() {
     logActivityForProject(pid, { type: 'project_closed', description: `Closed project "${p.name}"` });
     showToast(`Closed “${p.name}”`);
   };
+  // Work structure part 2 (R-d): templates are the project-doc field `recurring`, whole array per save.
+  const saveRecurring = (pid, templates) => {
+    const latest = getLatestProject(pid);
+    if (!latest || !latest.__v2 || !isOwner || impersonatingAs || isClosedProject(latest)) return;
+    const { added, changed, removed } = diffTemplates(latest.recurring, templates);
+    updateProject({ ...latest, recurring: templates });
+    logActivityForProject(pid, { type: 'recurring_changed', description: `Recurring templates: ${templates.length} (added ${added}, changed ${changed}, removed ${removed})` });
+    showToast('Recurring templates saved');
+  };
+  // Task 4: re-run on the latest tree (not the modal's preview); one save, idempotent on (recurringId, period).
+  const generateRecurring = async (pid, quarter) => {
+    let latest = getLatestProject(pid);
+    if (!latest || !latest.__v2 || !isOwner || impersonatingAs || isClosedProject(latest) || !isValidYear(latest.year)) return 0;
+    const year = Number(latest.year);
+    const label = `${quarter} ${year}`;
+    const person = (u) => recurringPeople.find((x) => x.uid === u);
+    const compute = (tree) => {
+      const { existing, existingIds, wsExists } = generationInputs(tree);
+      return generateQuarter({ templates: Array.isArray(tree.recurring) ? tree.recurring : [], existing, existingIds, year, quarter, wsExists,
+        nameOfUid: (u) => person(u)?.name || null, isAmbiguous: (u) => !!person(u)?.ambiguous });
+    };
+    let r = compute(latest);
+    if (!r.create.length) { showToast(nothingToCreateText(r, label)); return 0; }
+    // Review I2: PICs who are not members could not read their tasks (restricted project): add them first,
+    // as Replace person does; any failure stops before a task is written.
+    const members = [...v2MemberUidsNow(pid), ...(latest.__v2?.roles?.ownerUids || [])];
+    const { nonMemberUids } = previewChecks({ tree: latest, templates: latest.recurring, create: r.create, memberUids: members });
+    if (nonMemberUids.length) {
+      const flushed = await flushProjectSave(pid);
+      if (flushed != null && flushed !== 'ok') { showToast('Earlier changes were not saved. Reload, then try again. No tasks were created.'); return 0; }
+      for (const u of nonMemberUids) {
+        const st = await addMemberV2(pid, u);
+        if (st !== 'ok') { showToast(`Couldn't add ${person(u)?.name || u} to the project (${st}). No tasks were created.`); return 0; }
+      }
+      latest = getLatestProject(pid);
+      if (!latest || isClosedProject(latest)) return 0;
+      r = compute(latest);
+      if (!r.create.length) { showToast(nothingToCreateText(r, label)); return 0; }
+    }
+    const n = r.create.length;
+    updateProject(appendGenerated(latest, r.create));
+    const addedNames = nonMemberUids.map((u) => person(u)?.name || u);
+    logActivityForProject(pid, { type: 'recurring_generated', description: `Created ${n} recurring tasks for ${label}${addedNames.length ? `; added as members: ${addedNames.join(', ')}` : ''}` });
+    showToast(`Created ${n} task${n === 1 ? '' : 's'}`);
+    return n;
+  };
   const reopenProject = async (pid) => {
     const p = projectsRef.current[pid];
     if (!p || !isOwner || impersonatingAs) return;
@@ -15371,6 +15437,9 @@ export default function App() {
                 { separator: true },
                 { label: 'Project settings…', icon: <Edit2 size={13} />, onClick: () => setShowProjectSettings(true) },
               ] : []),
+              ...(isOwner && project?.__v2 && projectKind(project) === 'operation' && !isClosedProject(project) ? [
+                { label: 'Recurring tasks…', icon: <RefreshCw size={13} />, onClick: () => setShowRecurring(true) },
+              ] : []),
               // B4: deleting a whole project is workspace-owner only.
               ...(isOwner && project ? [
                 { label: meta.projectIds.length > 1 ? 'Delete project' : 'Delete project (need 2+)', icon: <Trash2 size={13} />, danger: true, onClick: deleteCurrentProject },
@@ -15439,6 +15508,11 @@ export default function App() {
         {showReplacePerson && project?.__v2 && isOwner && !impersonatingAs && (
           <ReplacePersonModal project={project} roles={project.__v2.roles || null} dirEntries={dirEntries} dirIndex={dirIndex}
             onApply={(args) => replacePerson(project.id, args)} onClose={() => setShowReplacePerson(false)} />
+        )}
+        {showRecurring && project?.__v2 && isOwner && !impersonatingAs && projectKind(project) === 'operation' && !isClosedProject(project) && (
+          <RecurringModal Modal={Modal} project={project} people={recurringPeople} dialogs={dialogs} idOf={uid}
+            memberUids={[...v2MemberUidsNow(project.id), ...(project.__v2.roles?.ownerUids || [])]}
+            onSave={(templates) => saveRecurring(project.id, templates)} onGenerate={(q) => generateRecurring(project.id, q)} onClose={() => setShowRecurring(false)} />
         )}
         {showProjectSettings && project && (
           <ProjectSettingsModal
