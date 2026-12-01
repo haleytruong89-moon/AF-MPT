@@ -14798,7 +14798,8 @@ export default function App() {
     const members = [...v2MemberUidsNow(pid), ...(latest.__v2?.roles?.ownerUids || [])];
     const { nonMemberUids } = previewChecks({ tree: latest, templates: latest.recurring, create: r.create, memberUids: members });
     if (nonMemberUids.length) {
-      await flushProjectSave(pid);
+      const flushed = await flushProjectSave(pid);
+      if (flushed != null && flushed !== 'ok') { showToast('Earlier changes were not saved. Reload, then try again. No tasks were created.'); return 0; }
       for (const u of nonMemberUids) {
         const st = await addMemberV2(pid, u);
         if (st !== 'ok') { showToast(`Couldn't add ${person(u)?.name || u} to the project (${st}). No tasks were created.`); return 0; }
@@ -14810,7 +14811,8 @@ export default function App() {
     }
     const n = r.create.length;
     updateProject(appendGenerated(latest, r.create));
-    logActivityForProject(pid, { type: 'recurring_generated', description: `Created ${n} recurring tasks for ${label}` });
+    const addedNames = nonMemberUids.map((u) => person(u)?.name || u);
+    logActivityForProject(pid, { type: 'recurring_generated', description: `Created ${n} recurring tasks for ${label}${addedNames.length ? `; added as members: ${addedNames.join(', ')}` : ''}` });
     showToast(`Created ${n} task${n === 1 ? '' : 's'}`);
     return n;
   };
