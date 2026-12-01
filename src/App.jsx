@@ -58,6 +58,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
+import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
@@ -3402,12 +3403,12 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             <div><FieldLabel>Duration (days)</FieldLabel><Input type="number" value={draft.duration ?? ''} onChange={(v) => setDraft({ ...draft, duration: v === '' ? null : Number(v) })} /></div>
             <div><FieldLabel>Key deliverables</FieldLabel><Textarea value={draft.deliverables} onChange={(v) => setDraft({ ...draft, deliverables: v })} rows={3} /></div>
             <div><FieldLabel>Dependencies</FieldLabel><Textarea value={draft.dependencies} onChange={(v) => setDraft({ ...draft, dependencies: v })} rows={2} /></div>
-            <CreditSharesEditor
+            {(creditEnabled(project) || (isOwner && (project.creditPoints ?? 0) > 0)) && <CreditSharesEditor
               task={draft}
               onChange={({ shares, mode }) => setDraft({ ...draft, creditShares: shares, creditSharesMode: mode || draft.creditSharesMode || 'auto' })}
               locked={!!project.weightsLocked}
               isOwner={canSplitCredit}
-            />
+            />}
           </div>
         ) : (
           <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -3429,7 +3430,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             <Row k="Duration" v={task.duration != null ? `${task.duration} days` : '—'} />
             <Row k="Deliverables" v={task.deliverables || '—'} multiline />
             <Row k="Dependencies" v={task.dependencies || '—'} multiline />
-            {(task.creditShares && Object.keys(task.creditShares).length > 0) ? (
+            {!creditEnabled(project) ? null : (task.creditShares && Object.keys(task.creditShares).length > 0) ? (
               <Row k="Credit shares" v={
                 Object.entries(task.creditShares).map(([n, v]) => `${n} ${Math.round(Number(v) * 10) / 10}%`).join(', ')
                 + ((task.creditSharesMode || 'auto') === 'manual' ? ' ✎ Manual' : ' ⚙ Auto')
@@ -3441,7 +3442,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
         )}
 
         {/* Credit Projection panel (v24) */}
-        {(typeof project.creditPoints === 'number' || project.projectLead) && task.status !== 'Dropped' && (() => {
+        {creditEnabled(project) && (typeof project.creditPoints === 'number' || project.projectLead) && task.status !== 'Dropped' && (() => {
           const projectCredits = computeProjectCredits(project, dirIndex);
           const taskRows = projectCredits.breakdown.filter((b) => b.taskId === task.id);
           if (taskRows.length === 0) return null;
@@ -6936,6 +6937,20 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
     if (next.length > 200) next.splice(0, next.length - 200);
     return { ...proj, weightChangeLog: next };
   };
+  const setProgramFunction = (pg, key) => {
+    if (!isOwner) return;
+    const cur = latest();
+    if (!cur || !findProgram(cur, pg.id)) return;
+    onProjectUpdate({
+      ...cur,
+      programs: cur.programs.map((p) => {
+        if (p.id !== pg.id) return p;
+        const { functionKey: _drop, ...rest } = p; // absent, never null / empty
+        return key ? { ...rest, functionKey: key } : rest;
+      }),
+    });
+    onActivity({ type: 'program_function', description: `Program "${pg.name}": function → ${key ? functionLabel(key) : 'none'}` });
+  };
   const updateProgramWeight = (pgId, newWeight) => {
     if (!isOwner || weightsLocked) return;
     const updated = {
@@ -7118,12 +7133,12 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
 
       <div style={{ flex: 1, overflowY: 'auto', padding: 14 }}>
         {/* HOD 25/11 Q2: one muted line for non-Owners (they cannot act on the pool). */}
-        {!isOwner && typeof project.creditPoints === 'number' && (
+        {creditEnabled(project) && !isOwner && typeof project.creditPoints === 'number' && (
           <div style={{ fontSize: 11.5, color: TOK.muted, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
             {weightsLocked ? <Lock size={13} /> : <Unlock size={13} />} Credit pool: {project.creditPoints} cp · Year {project.creditYear ?? new Date().getFullYear()}
           </div>
         )}
-        {isOwner && (
+        {creditEnabled(project) && isOwner && (
           <div style={{
             padding: '10px 12px', marginBottom: 10, borderRadius: 8,
             background: weightsLocked ? TOK.overdueBg : TOK.programBg,
@@ -7196,7 +7211,22 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                       onPick={(toUid) => onChangeRole && onChangeRole({ kind, programId: pg.id, fromUid: cur, toUid })} />
                   );
                 })}
-                <WeightBadge
+                {projectKind(project) === 'operation' && (isOwner ? (
+                  <select value={pg.functionKey || ''} onChange={(e) => setProgramFunction(pg, e.target.value)}
+                    title="Function" aria-label={`Function of program "${pg.name}"`}
+                    style={{ fontSize: 11, fontFamily: FONT_STACK, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 6, padding: '2px 4px', maxWidth: 170 }}>
+                    <option value="">— Function</option>
+                    {Object.keys(FUNCTION_GROUPS).map((g) => (
+                      <optgroup key={g} label={FUNCTION_GROUPS[g]}>
+                        {FUNCTIONS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
+                      </optgroup>
+                    ))}
+                    {FUNCTIONS.filter((f) => !f.group).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
+                  </select>
+                ) : pg.functionKey ? (
+                  <span style={{ fontSize: 11, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 999, padding: '1px 8px' }}>{functionLabel(pg.functionKey)}</span>
+                ) : null)}
+                {creditEnabled(project) && <WeightBadge
                   weight={pg.weight}
                   effectiveWeight={pgEffWeight}
                   onChange={(v) => updateProgramWeight(pg.id, v)}
@@ -7204,7 +7234,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                   isOwner={isOwner}
                   label={`program "${pg.name}"`}
                   cpValue={creditInfo.programCp.get(pg.id)}
-                />
+                />}
                 <span style={{ fontSize: 11, color: TOK.programFg, opacity: 0.8 }}>{r.done}/{r.total} · {r.pct}%</span>
                 <div style={{ width: 100, height: 5, background: 'rgba(12,68,124,0.15)', borderRadius: 999, overflow: 'hidden' }}>
                   <div style={{ width: `${r.pct}%`, height: '100%', background: TOK.programFg }} />
@@ -7250,7 +7280,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                             onPick={(toUid) => onChangeRole && onChangeRole({ kind: 'lead', programId: pg.id, wsId: ws.id, fromUid: cur, toUid })} />
                         );
                       })()}
-                      <WeightBadge
+                      {creditEnabled(project) && <WeightBadge
                         weight={ws.weight}
                         effectiveWeight={wsEffWeight}
                         onChange={(v) => updateWorkstreamWeight(pg.id, ws.id, v)}
@@ -7258,7 +7288,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                         isOwner={isOwner}
                         label={`workstream "${ws.name}"`}
                         cpValue={creditInfo.workstreamCp.get(ws.id)}
-                      />
+                      />}
                       <span style={{ fontSize: 11, color: TOK.workstreamFg, opacity: 0.8 }}>{wsR.done}/{wsR.total} · {wsR.pct}%</span>
                       <div style={{ width: 80, height: 4, background: 'rgba(15,110,86,0.2)', borderRadius: 999, overflow: 'hidden' }}>
                         <div style={{ width: `${wsR.pct}%`, height: '100%', background: TOK.workstreamFg }} />
@@ -7297,7 +7327,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                           {t.pic && <span style={{ fontSize: 11, color: TOK.muted, background: TOK.bg, padding: '1px 6px', borderRadius: 4 }}>{t.pic}</span>}
                           {t.end && <span style={{ fontSize: 11, color: over ? TOK.overdueFg : TOK.muted }}>{fmtDateShort(t.end)}</span>}
                           {totalUpdates > 0 && <span style={{ fontSize: 11, color: TOK.muted, display: 'flex', alignItems: 'center', gap: 2 }}><MessageSquare size={10} />{totalUpdates}</span>}
-                          {!dropped && (
+                          {!dropped && creditEnabled(project) && (
                             <span onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex' }}>
                               <WeightBadge
                                 weight={t.weight}
@@ -15067,7 +15097,7 @@ export default function App() {
                 </div>
               )}
               {project && view === 'mindmap' && <MindMapView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} roles={project.__v2?.roles || null} nameOf={meValue?.nameOf || null} onOpenRoles={(f) => setShowRoles(f)} isOwner={isOwner} uid={meValue?.uid || null} />}
-              {project && view === 'outline' && <OutlineView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} scopeProgramId={scopePg} scopeWsId={scopeWs} isOwner={isOwner} roles={project.__v2?.roles || null} me={meValue} people={rolePeople} onChangeRole={(c) => changeRole(project.id, c)} showToast={showToast} />}
+              {project && view === 'outline' && <OutlineView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} scopeProgramId={scopePg} scopeWsId={scopeWs} isOwner={isOwner && !impersonatingAs} roles={project.__v2?.roles || null} me={meValue} people={rolePeople} onChangeRole={(c) => changeRole(project.id, c)} showToast={showToast} />}
               {project && view === 'gantt' && <GanttView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} />}
               {project && view === 'dashboard' && <DashboardView project={project} activity={activity} onTaskClick={(id) => { setSelectedTaskId(id); }} scopeProgramId={scopePg} scopeWsId={scopeWs} onOpenLog={isOwner && !impersonatingAs ? (pid) => setActivityLogFor(pid) : null} showActivity={isOwner && !impersonatingAs} />}
               {project && view === 'decisions' && <DecisionsView project={project} onProjectUpdate={updateProject} teamMembers={teamMembers} author={author} dialogs={dialogs} onActivity={logActivity} initialEditId={initialDecisionEditId} isOwner={isOwner && !impersonatingAs} uid={meValue?.uid || null} scopeProgramId={scope} />}
@@ -15601,6 +15631,10 @@ function RolesModal({ project, roles, me, people = [], focus = null, onChangeRol
 
 function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author }) {
   const settingsReadOnly = !isOwner && !!project.__v2;
+  const [kind, setKind] = useState(projectKind(project));
+  const [opYear, setOpYear] = useState(project.year ?? project.creditYear ?? currentYearVN(new Date()));
+  const poolWouldZero = kind === 'operation' && (project.creditPoints ?? 0) > 0 && settingsKindPatch({ kind, year: Number(opYear), creditPoints: project.creditPoints }).creditPoints === 0;
+  const yearInvalid = kind === 'operation' && !isValidYear(opYear);
   const [name, setName] = useState(project.name);
   const [opCode, setOpCode] = useState(project.openProjectCode || '');
   const [members, setMembers] = useState(project.teamMembers || []);
@@ -15790,6 +15824,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
       openProjectCode: opCode.trim() || null,
       teamMembers: members,
       creditPoints: finalCp,
+      ...settingsKindPatch({ kind: projectKind(project), year: project.year ?? null, creditPoints: finalCp }),
       creditYear,
       weightsLocked,
       weightsLockHistory,
@@ -16025,13 +16060,21 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
     dialogs.alert({ title: 'Remove complete', message: `Removed "${rname}" from ${touched} task occurrence${touched === 1 ? '' : 's'}.` });
   };
 
-  const save = () => {
+  const save = async () => {
     const cpNum = Number(creditPoints);
     const finalCp = (!isNaN(cpNum) && cpNum >= 0) ? cpNum : DEFAULT_CREDIT_POINTS;
     const leadShareNum = Number(projectLeadShare);
     const finalLeadShare = (!isNaN(leadShareNum) && leadShareNum >= 0 && leadShareNum <= 100) ? leadShareNum : 10;
     const webhook = webhookToSave();
     if (webhook === undefined) return; // invalid URL: error shown, modal stays open
+    if (poolWouldZero) {
+      const okZero = await dialogs.confirm({
+        title: 'Set credit pool to 0?',
+        message: "Saving sets this project's credit pool to 0 (Operation from 2027 has no credit).",
+        okLabel: 'Save',
+      });
+      if (!okZero) return;
+    }
     // W3-A3 (O3): lock / unlock is already saved by its own confirm; Save keeps that state.
     onSave({
       ...project,
@@ -16039,6 +16082,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
       openProjectCode: opCode.trim() || null,
       teamMembers: members,
       creditPoints: finalCp,
+      ...settingsKindPatch({ kind, year: Number(opYear), creditPoints: finalCp }),
       creditYear,
       weightsLocked,
       weightsLockHistory,
@@ -16069,7 +16113,33 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
         Used in the Excel template when exporting action items for OpenProject upload. Leave blank if you'll fill it in manually later.
       </div>
 
+      <div style={{ height: 16 }} />
+      <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ flex: 1 }}>
+          <FieldLabel>Kind</FieldLabel>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} disabled={!isOwner}
+            style={{ fontFamily: FONT_STACK, fontSize: 13, width: '100%', padding: '8px 10px', border: '1px solid ' + TOK.lineStrong, borderRadius: 7, background: TOK.surface, color: TOK.ink, opacity: isOwner ? 1 : 0.7 }}>
+            <option value="change">Change project</option>
+            <option value="operation">Operation (yearly)</option>
+          </select>
+        </div>
+        {kind === 'operation' && (
+          <div style={{ width: 120 }}>
+            <FieldLabel>Year</FieldLabel>
+            <input type="number" value={opYear} onChange={(e) => setOpYear(e.target.value)} disabled={!isOwner} min={2000} max={2100}
+              style={{ fontFamily: FONT_STACK, fontSize: 13, width: '100%', padding: '8px 10px', border: '1px solid ' + TOK.lineStrong, borderRadius: 7, background: TOK.surface, color: TOK.ink, opacity: isOwner ? 1 : 0.7 }} />
+          </div>
+        )}
+      </div>
+      {poolWouldZero && <div style={{ marginTop: 6, fontSize: 11, color: TOK.healthRed }}>Saving sets this project's credit pool to 0 (Operation from 2027 has no credit).</div>}
+      {yearInvalid && <div style={{ marginTop: 6, fontSize: 11, color: TOK.healthRed }}>Enter a year between 2000 and 2100.</div>}
+
       <div style={{ height: 20 }} />
+      {kind === 'operation' ? (
+        <div style={{ fontSize: 12, color: TOK.muted, lineHeight: 1.5, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.bg }}>
+          Operation projects have no credit pool. Credit comes from Key Results (coming in 2027).
+        </div>
+      ) : (
       <div style={{ border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.bg }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <FieldLabel>⚖ Credit allocation</FieldLabel>
@@ -16174,6 +16244,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
           </div>
         )}
       </div>
+      )}
 
       <div style={{ height: 20 }} />
       <div style={{
@@ -16617,7 +16688,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
 
       <div style={{ marginTop: 20, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Btn onClick={onClose}>{settingsReadOnly ? 'Close' : 'Cancel'}</Btn>
-        {!settingsReadOnly && <Btn variant="primary" disabled={!name.trim()} onClick={save}>Save</Btn>}
+        {!settingsReadOnly && <Btn variant="primary" disabled={!name.trim() || yearInvalid} onClick={save}>Save</Btn>}
       </div>
     </Modal>
   );
