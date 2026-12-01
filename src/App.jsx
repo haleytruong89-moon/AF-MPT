@@ -39,7 +39,7 @@ import { recentlyApprovedSent, pendingDeadlineSent, lastDeadlineResolution, dead
 import { filterActivity, activityTypes } from './activityFilter.js';
 import { planActivityAppend } from './activityLog';
 import { meetingTaskLists, takeWithMore } from './meetingLists.js';
-import { extraTaskColumns, exportFileStem } from './excelColumns.js';
+import { extraTaskColumns, exportFileStem, estHoursCell, parseEstHours } from './excelColumns.js';
 import { clampPanelWidth, autoRows, isBriefingDismissed, dismissBriefing, lastSeenMyWork, markMyWorkSeenLocal, readPlanView, writePlanView, readScope, writeScope, readNavHidden, writeNavHidden } from './uiPrefs';
 import { uiTier, canSeeView, landingFor, isPlanView, PLAN_VIEWS } from './tabsByRole.js';
 import { createHeldEffects, changedItemLabels } from './afterSave.js';
@@ -1140,6 +1140,7 @@ const COL = {
   start: ['Start date', 'Start', 'start'],
   end: ['End date', 'End', 'end'],
   duration: ['Durations', 'Duration', 'duration'],
+  estHours: ['Est. hours', 'Est hours', 'Estimated hours'],
   deliverables: ['Key Deliverables', 'Deliverables', 'deliverables'],
   dependencies: ['Dependencies', 'Depends on', 'dependencies'],
   references: ['References', 'Refs', 'Wiki', 'references'],
@@ -1229,6 +1230,7 @@ async function parseExcelFile(file, dirIndex = null) {
       start: normDate(pickCol(r, COL.start)),
       end: normDate(pickCol(r, COL.end)),
       duration: (() => { const v = pickCol(r, COL.duration); if (v == null || v === '') return null; const n = Number(v); return isNaN(n) ? null : n; })(),
+      ...(parseEstHours(pickCol(r, COL.estHours)) != null ? { estHours: parseEstHours(pickCol(r, COL.estHours)) } : {}),
       deliverables: pickCol(r, COL.deliverables),
       dependencies: pickCol(r, COL.dependencies),
       references: parseReferencesCell(pickCol(r, COL.references), 'Import'),
@@ -1257,6 +1259,7 @@ function projectToExcelBlob(project, { nameOf } = {}) {
           'Start date': t.start || '',
           'End date': t.end || '',
           'Durations': t.duration ?? '',
+          'Est. hours': estHoursCell(t),
           'Key Deliverables': sanitizeCell(t.deliverables || ''),
           'Dependencies': sanitizeCell(t.dependencies || ''),
           'References': sanitizeCell((t.references || []).map((r) => `${r.url} | ${r.title || ''}`).join('; ')),
@@ -1566,9 +1569,9 @@ function CopyHelperModal({ html, title, gmailUrl, onClose, attachmentName }) {
   );
 }
 
-function Input({ value, onChange, placeholder, type = 'text', autoFocus, style = {}, onKeyDown }) {
+function Input({ value, onChange, placeholder, type = 'text', autoFocus, style = {}, onKeyDown, min, step }) {
   return (
-    <input type={type} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} onKeyDown={onKeyDown}
+    <input type={type} min={min} step={step} value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} onKeyDown={onKeyDown}
       style={{ fontFamily: FONT_STACK, fontSize: 13, width: '100%', padding: '8px 10px', border: '1px solid ' + TOK.lineStrong, borderRadius: 7, background: TOK.surface, color: TOK.ink, outline: 'none', ...style }}
       onFocus={(e) => e.target.style.borderColor = TOK.accent}
       onBlur={(e) => e.target.style.borderColor = TOK.lineStrong} />
@@ -2989,6 +2992,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
     const editedDraft = { ...draft };
     for (const f of LIVE_FIELDS) delete editedDraft[f];
     let toSave = { ...task, ...editedDraft };
+    if (toSave.estHours == null) delete toSave.estHours; // emptied: remove the key, never store null
     if (draft.end !== task.end) {
       toSave = logDeadlineChange(toSave, draft.end, author);
     }
@@ -3401,6 +3405,9 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
               )}
             </div>
             <div><FieldLabel>Duration (days)</FieldLabel><Input type="number" value={draft.duration ?? ''} onChange={(v) => setDraft({ ...draft, duration: v === '' ? null : Number(v) })} /></div>
+            {(!isV2 || canDates) && (
+              <div><FieldLabel>Est. hours</FieldLabel><Input type="number" min={0} step={0.5} value={draft.estHours ?? ''} onChange={(v) => setDraft({ ...draft, estHours: v === '' ? null : Math.max(0, Number(v)) })} /></div>
+            )}
             <div><FieldLabel>Key deliverables</FieldLabel><Textarea value={draft.deliverables} onChange={(v) => setDraft({ ...draft, deliverables: v })} rows={3} /></div>
             <div><FieldLabel>Dependencies</FieldLabel><Textarea value={draft.dependencies} onChange={(v) => setDraft({ ...draft, dependencies: v })} rows={2} /></div>
             {(creditEnabled(project) || (isOwner && (project.creditPoints ?? 0) > 0)) && <CreditSharesEditor
@@ -3428,6 +3435,7 @@ function TaskDetail({ project, taskId, onClose, onUpdate, onDelete, onProjectUpd
             )}
             <Row k="Deadline" v={(task.deadlineType || DEFAULT_DEADLINE_TYPE) === 'hard' ? '🔒 Hard deadline' : '🎯 Soft target'} />
             <Row k="Duration" v={task.duration != null ? `${task.duration} days` : '—'} />
+            {task.estHours != null && <Row k="Est. hours" v={`${task.estHours} h`} />}
             <Row k="Deliverables" v={task.deliverables || '—'} multiline />
             <Row k="Dependencies" v={task.dependencies || '—'} multiline />
             {!creditEnabled(project) ? null : (task.creditShares && Object.keys(task.creditShares).length > 0) ? (
