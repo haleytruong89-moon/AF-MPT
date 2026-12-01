@@ -24,8 +24,17 @@ function Item({ active, onClick, children, tour, title }) {
 
 export default function AppSidebar({ model, view, currentId, myWorkCount = 0, author = '', open = true, overlay = false, onView, onProject, onAccount, onClose }) {
   const [showClosed, setShowClosed] = useState(false);
+  const [showPrev, setShowPrev] = useState(false);
   if (!open) return null;
   const inProject = isProjectView(view);
+  const anyActive = model.change.length + model.operationCurrent.length + model.operationPrevious.length > 0;
+  const renderProject = (p) => (
+    <Item key={p.id} active={inProject && currentId === p.id} onClick={() => onProject(p.id)} title={`${p.name} · ${p.dot.title}`}>
+      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: DOT[p.dot.tone], flex: 'none' }} />
+      <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+      <span style={{ fontSize: 11.5, color: NAV.muted, fontFamily: FONT_NUM, fontVariantNumeric: 'tabular-nums' }}>{p.pct == null ? '—' : p.pct + '%'}</span>
+    </Item>
+  );
   const ICONS = {
     'my-work': <CheckSquare size={16} aria-hidden="true" />, briefing: <FileText size={16} aria-hidden="true" />,
     portfolio: <LayoutGrid size={16} aria-hidden="true" />, 'team-overview': <Users size={16} aria-hidden="true" />,
@@ -54,19 +63,24 @@ export default function AppSidebar({ model, view, currentId, myWorkCount = 0, au
           </Item>
         ))}
 
-        {(model.projects.length > 0 || model.closed.length > 0) && <div style={overline}>PROJECTS</div>}
-        {model.projects.length > 0 && (
+        {anyActive && (
           <Item active={inProject && currentId === '__all__'} onClick={() => onProject('__all__')}>
             <Layers size={16} aria-hidden="true" /><span style={{ flex: 1 }}>All projects</span>
           </Item>
         )}
-        {model.projects.map((p) => (
-          <Item key={p.id} active={inProject && currentId === p.id} onClick={() => onProject(p.id)} title={`${p.name} · ${p.dot.title}`}>
-            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: DOT[p.dot.tone], flex: 'none' }} />
-            <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
-            <span style={{ fontSize: 11.5, color: NAV.muted, fontFamily: FONT_NUM, fontVariantNumeric: 'tabular-nums' }}>{p.pct == null ? '—' : p.pct + '%'}</span>
-          </Item>
-        ))}
+        {model.change.length > 0 && <div style={overline}>CHANGE</div>}
+        {model.change.map(renderProject)}
+        {(model.operationCurrent.length > 0 || model.operationPrevious.length > 0) && <div style={overline}>OPERATION</div>}
+        {model.operationCurrent.map(renderProject)}
+        {model.operationPrevious.length > 0 && (
+          <>
+            <Item onClick={() => setShowPrev(!showPrev)}>
+              {showPrev ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              <span style={{ color: NAV.muted }}>Previous years ({model.operationPrevious.length})</span>
+            </Item>
+            {showPrev && model.operationPrevious.map(renderProject)}
+          </>
+        )}
         {model.closed.length > 0 && (
           <>
             <Item onClick={() => setShowClosed(!showClosed)}>
