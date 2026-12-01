@@ -63,7 +63,7 @@ import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutco
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
 import { RecurringModal } from './components/RecurringModal';
-import { diffTemplates, generateQuarter, generationInputs, appendGenerated } from './recurring.js';
+import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
 import { taskUrl, parseDeepLink } from './deepLink';
 import { RolePicker } from './components/RolePicker';
@@ -13611,9 +13611,14 @@ export default function App() {
     ? rolePickerPeople({ dirEntries, memberUids: v2MemberUidsNow(project.id), isOwner })
     : []), [project, dirEntries, isOwner]);
   // Recurring templates: active directory people with a uid; name = the string PIC pickers store (R-i).
+  // ambiguous (review M2): the name does not resolve to this person in the directory (shared name).
   const recurringPeople = useMemo(() => (dirEntries || []).filter((e) => e && e.uid && e.status !== 'deactivated')
-    .map((e) => ({ uid: e.uid, name: e.displayName || e.email }))
-    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi')), [dirEntries]);
+    .map((e) => {
+      const name = e.displayName || e.email;
+      const cp = dirIndex ? canonicalPerson(dirIndex, name) : null;
+      return { uid: e.uid, name, ambiguous: !!cp && !(cp.known && cp.id === String(e.email || '').toLowerCase()) };
+    })
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi')), [dirEntries, dirIndex]);
 
   // P2.3: Owner-only notice, once per project, when a v2 project loaded with orphans.
   const orphanToastShown = useRef(new Set());
@@ -14768,24 +14773,44 @@ export default function App() {
   // Work structure part 2 (R-d): templates are the project-doc field `recurring`, whole array per save.
   const saveRecurring = (pid, templates) => {
     const latest = getLatestProject(pid);
-    if (!latest || !latest.__v2 || !isOwner || impersonatingAs) return;
+    if (!latest || !latest.__v2 || !isOwner || impersonatingAs || isClosedProject(latest)) return;
     const { added, changed, removed } = diffTemplates(latest.recurring, templates);
     updateProject({ ...latest, recurring: templates });
     logActivityForProject(pid, { type: 'recurring_changed', description: `Recurring templates: ${templates.length} (added ${added}, changed ${changed}, removed ${removed})` });
     showToast('Recurring templates saved');
   };
   // Task 4: re-run on the latest tree (not the modal's preview); one save, idempotent on (recurringId, period).
-  const generateRecurring = (pid, quarter) => {
-    const latest = getLatestProject(pid);
-    if (!latest || !latest.__v2 || !isOwner || impersonatingAs || !isValidYear(latest.year)) return 0;
+  const generateRecurring = async (pid, quarter) => {
+    let latest = getLatestProject(pid);
+    if (!latest || !latest.__v2 || !isOwner || impersonatingAs || isClosedProject(latest) || !isValidYear(latest.year)) return 0;
     const year = Number(latest.year);
-    const { existing, wsExists } = generationInputs(latest);
-    const nameOfUid = (u) => recurringPeople.find((x) => x.uid === u)?.name || null;
-    const r = generateQuarter({ templates: Array.isArray(latest.recurring) ? latest.recurring : [], existing, year, quarter, nameOfUid, wsExists, idOf: (k) => uid(k) });
+    const label = `${quarter} ${year}`;
+    const person = (u) => recurringPeople.find((x) => x.uid === u);
+    const compute = (tree) => {
+      const { existing, existingIds, wsExists } = generationInputs(tree);
+      return generateQuarter({ templates: Array.isArray(tree.recurring) ? tree.recurring : [], existing, existingIds, year, quarter, wsExists,
+        nameOfUid: (u) => person(u)?.name || null, isAmbiguous: (u) => !!person(u)?.ambiguous });
+    };
+    let r = compute(latest);
+    if (!r.create.length) { showToast(nothingToCreateText(r, label)); return 0; }
+    // Review I2: PICs who are not members could not read their tasks (restricted project): add them first,
+    // as Replace person does; any failure stops before a task is written.
+    const members = [...v2MemberUidsNow(pid), ...(latest.__v2?.roles?.ownerUids || [])];
+    const { nonMemberUids } = previewChecks({ tree: latest, templates: latest.recurring, create: r.create, memberUids: members });
+    if (nonMemberUids.length) {
+      await flushProjectSave(pid);
+      for (const u of nonMemberUids) {
+        const st = await addMemberV2(pid, u);
+        if (st !== 'ok') { showToast(`Couldn't add ${person(u)?.name || u} to the project (${st}). No tasks were created.`); return 0; }
+      }
+      latest = getLatestProject(pid);
+      if (!latest || isClosedProject(latest)) return 0;
+      r = compute(latest);
+      if (!r.create.length) { showToast(nothingToCreateText(r, label)); return 0; }
+    }
     const n = r.create.length;
-    if (!n) { showToast('Nothing to create: these tasks already exist.'); return 0; }
     updateProject(appendGenerated(latest, r.create));
-    logActivityForProject(pid, { type: 'recurring_generated', description: `Created ${n} recurring tasks for ${quarter} ${year}` });
+    logActivityForProject(pid, { type: 'recurring_generated', description: `Created ${n} recurring tasks for ${label}` });
     showToast(`Created ${n} task${n === 1 ? '' : 's'}`);
     return n;
   };
@@ -15410,7 +15435,7 @@ export default function App() {
                 { separator: true },
                 { label: 'Project settings…', icon: <Edit2 size={13} />, onClick: () => setShowProjectSettings(true) },
               ] : []),
-              ...(isOwner && project?.__v2 && projectKind(project) === 'operation' ? [
+              ...(isOwner && project?.__v2 && projectKind(project) === 'operation' && !isClosedProject(project) ? [
                 { label: 'Recurring tasks…', icon: <RefreshCw size={13} />, onClick: () => setShowRecurring(true) },
               ] : []),
               // B4: deleting a whole project is workspace-owner only.
@@ -15482,8 +15507,9 @@ export default function App() {
           <ReplacePersonModal project={project} roles={project.__v2.roles || null} dirEntries={dirEntries} dirIndex={dirIndex}
             onApply={(args) => replacePerson(project.id, args)} onClose={() => setShowReplacePerson(false)} />
         )}
-        {showRecurring && project?.__v2 && isOwner && !impersonatingAs && projectKind(project) === 'operation' && (
+        {showRecurring && project?.__v2 && isOwner && !impersonatingAs && projectKind(project) === 'operation' && !isClosedProject(project) && (
           <RecurringModal Modal={Modal} project={project} people={recurringPeople} dialogs={dialogs} idOf={uid}
+            memberUids={[...v2MemberUidsNow(project.id), ...(project.__v2.roles?.ownerUids || [])]}
             onSave={(templates) => saveRecurring(project.id, templates)} onGenerate={(q) => generateRecurring(project.id, q)} onClose={() => setShowRecurring(false)} />
         )}
         {showProjectSettings && project && (

@@ -3,6 +3,7 @@ import fixture from '../fixtures/v1-project.json';
 import { splitProject, assembleProject } from '../../src/migrateV2.js';
 import { buildDirectoryIndex } from '../../src/directory.js';
 import { planV2Save, DELETE_FIELD, programMetaPatch, programOfRelatedTasks } from '../../src/planV2Save.js';
+import { generateQuarter, generationInputs, appendGenerated } from '../../src/recurring.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const dirIndex = buildDirectoryIndex([
@@ -397,6 +398,30 @@ describe('planV2Save', () => {
     const r = planV2Save(loaded, tree, ctx({ isOwner: true }));
     expect(r.batches).toEqual([]);
     expect(r.metaPatch).toEqual({ recurring: tree.recurring });
+  });
+
+  it('generated recurring tasks (review M3): create ops with picUid of the directory person, not refused', () => {
+    const loaded = makeLoaded();
+    const tree = treeOf(loaded);
+    const tpl = { id: 'rt1', name: 'VAT return', programId: 'pg1', workstreamId: 'w1', picUid: 'uid2', frequency: 'monthly', due: { type: 'monthDay', monthsAfter: 1, day: 20 }, startOffsetDays: 7, estHours: 4, active: true };
+    const { existing, existingIds, wsExists } = generationInputs(tree);
+    const g = generateQuarter({ templates: [tpl], existing, existingIds, year: 2027, quarter: 'Q1', nameOfUid: (u) => (u === 'uid2' ? 'Bob' : null), wsExists });
+    const r = planV2Save(loaded, appendGenerated(tree, g.create), ctx({ isOwner: true }));
+    expect(r.refused).toBeNull();
+    const ops = allOps(r).filter((o) => o.kind === 'tasks' && o.op === 'create');
+    expect(ops.map((o) => o.id)).toEqual(['t_rc_rt1_2026-12', 't_rc_rt1_2027-01', 't_rc_rt1_2027-02']);
+    for (const o of ops) expect(o.data).toMatchObject({ picUid: 'uid2', workstreamId: 'w1', recurringId: 'rt1', estHours: 4, version: 1 });
+  });
+
+  it('clearing estHours on an existing task removes the field from the written data (review M3)', () => {
+    const loaded = makeLoaded();
+    loaded.docs.tasks.get('t1').data.estHours = 6;
+    const tree = treeOf(loaded);
+    expect(ws1(tree).tasks.find((t) => t.id === 't1').estHours).toBe(6);
+    delete ws1(tree).tasks.find((t) => t.id === 't1').estHours;
+    const op = allOps(planV2Save(loaded, tree, ctx({ isOwner: true }))).find((o) => o.id === 't1');
+    expect(op).toMatchObject({ kind: 'tasks', op: 'update' });
+    expect('estHours' in op.data).toBe(false);
   });
 
   it('removed meta field -> DELETE_FIELD sentinel', () => {

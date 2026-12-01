@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { Edit2, Plus, Trash2 } from 'lucide-react';
 import { TOK, FONT_STACK } from '../theme.js';
-import { FREQUENCIES, describeRule, validateTemplate, generateQuarter, generationInputs, periodLabel } from '../recurring.js';
+import { FREQUENCIES, describeRule, validateTemplate, generateQuarter, generationInputs, periodLabel, previewChecks } from '../recurring.js';
 import { functionLabel, currentYearVN, isValidYear } from '../workStructure.js';
 
 const FREQ_LABEL = { monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
@@ -62,7 +62,8 @@ function defaultQuarter(year, now = new Date()) {
 
 const programText = (pg) => (pg.functionKey ? `${pg.name} (${functionLabel(pg.functionKey)})` : pg.name);
 
-export function RecurringModal({ Modal, project, people = [], onSave, onGenerate, onClose, dialogs, idOf }) {
+// people: active directory people [{ uid, name, ambiguous }]; memberUids: the project's members (preview: PICs to add).
+export function RecurringModal({ Modal, project, people = [], memberUids = [], onSave, onGenerate, onClose, dialogs, idOf }) {
   const templates = useMemo(() => (Array.isArray(project.recurring) ? project.recurring : []), [project.recurring]);
   const programs = project.programs || [];
   const [draft, setDraft] = useState(null);
@@ -72,27 +73,37 @@ export function RecurringModal({ Modal, project, people = [], onSave, onGenerate
   const [previewQ, setPreviewQ] = useState(null);
 
   const nameOfUid = useMemo(() => new Map(people.map((p) => [p.uid, p.name])), [people]);
+  const ambiguousUids = useMemo(() => new Set(people.filter((p) => p.ambiguous).map((p) => p.uid)), [people]);
+  // Review M4: the work stream is found in any program (a moved WS shows its current program).
   const where = (t) => {
-    const pg = programs.find((x) => x.id === t.programId);
-    const ws = pg && (pg.workstreams || []).find((x) => x.id === t.workstreamId);
+    let pg = null;
+    let ws = null;
+    for (const x of programs) {
+      const w = (x.workstreams || []).find((y) => y.id === t.workstreamId);
+      if (w) { pg = x; ws = w; break; }
+    }
+    if (!pg) pg = programs.find((x) => x.id === t.programId) || null;
     return { pg, ws, text: `${pg ? pg.name : '(program missing)'} › ${ws ? ws.name : '(work stream missing)'}` };
   };
 
   // Preview of the chosen quarter on the tree shown (the create re-runs on the latest tree in App).
   const preview = useMemo(() => {
     if (!previewQ || year == null) return null;
-    const { existing, wsExists } = generationInputs(project);
-    let n = 0;
-    const r = generateQuarter({ templates, existing, year, quarter: previewQ, nameOfUid: (u) => nameOfUid.get(u) || null, wsExists, idOf: (k) => `${k}_preview${++n}` });
+    const { existing, existingIds, wsExists } = generationInputs(project);
+    const r = generateQuarter({ templates, existing, existingIds, year, quarter: previewQ, nameOfUid: (u) => nameOfUid.get(u) || null, wsExists, isAmbiguous: (u) => ambiguousUids.has(u) });
+    const checks = previewChecks({ tree: project, templates, create: r.create, memberUids });
     const byId = new Map(templates.map((t) => [t.id, t]));
     const nameOf = (id) => byId.get(id)?.name || id;
     const lines = [];
     for (const c of r.create) {
       const t = byId.get(c.task.recurringId);
-      const item = `${periodLabel(t.frequency, c.task.period)} (due ${shortDate(c.task.end)})`;
-      const last = lines[lines.length - 1];
-      if (last && last.id === t.id) last.items.push(item);
-      else lines.push({ id: t.id, name: t.name, items: [item] });
+      const label = periodLabel(t.frequency, c.task.period);
+      const item = `${label} (due ${shortDate(c.task.end)})`;
+      let last = lines[lines.length - 1];
+      if (!last || last.id !== t.id) { last = { id: t.id, name: t.name, items: [], sameName: [], outside: [] }; lines.push(last); }
+      last.items.push(item);
+      if (checks.sameName.has(c.task.id)) last.sameName.push(label);
+      if (checks.outsideWs.has(c.task.id)) last.outside.push(label);
     }
     const skippedBy = (reason) => r.skipped.filter((x) => x.reason === reason);
     return {
@@ -103,8 +114,10 @@ export function RecurringModal({ Modal, project, people = [], onSave, onGenerate
       noWs: skippedBy('no-workstream').map((x) => nameOf(x.templateId)),
       invalid: skippedBy('invalid').map((x) => nameOf(x.templateId)),
       noPic: r.noPic.map(nameOf),
+      ambiguous: r.ambiguousPic.map(nameOf),
+      nonMembers: checks.nonMemberUids.map((u) => nameOfUid.get(u) || u),
     };
-  }, [previewQ, year, project, templates, nameOfUid]);
+  }, [previewQ, year, project, templates, nameOfUid, ambiguousUids, memberUids]);
   const create = async () => {
     if (!preview || !preview.count || busy) return;
     setBusy(true);
@@ -158,7 +171,9 @@ export function RecurringModal({ Modal, project, people = [], onSave, onGenerate
                   <tr key={t.id}>
                     <td style={td}>{t.name}</td>
                     <td style={{ ...td, color: w.pg && w.ws ? TOK.ink : TOK.danger }}>{w.text}</td>
-                    <td style={td}>{t.picUid ? (nameOfUid.get(t.picUid) || <span style={{ color: TOK.danger }}>Not in People directory</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
+                    <td style={td}>{t.picUid ? (nameOfUid.get(t.picUid)
+                      ? <>{nameOfUid.get(t.picUid)}{ambiguousUids.has(t.picUid) && <span style={{ color: TOK.danger }}> (name not unique)</span>}</>
+                      : <span style={{ color: TOK.danger }}>Not in People directory</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
                     <td style={td}>{FREQ_LABEL[t.frequency] || t.frequency}</td>
                     <td style={td}>{describeRule(t.due)}</td>
                     <td style={td}>{t.startOffsetDays} days</td>
@@ -276,7 +291,13 @@ export function RecurringModal({ Modal, project, people = [], onSave, onGenerate
           {preview && (
             <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
               <div style={{ fontWeight: 600 }}>{preview.count} task{preview.count === 1 ? '' : 's'} will be created</div>
-              {preview.lines.map((l) => <div key={l.id}>• {l.name}: {l.items.join(', ')}</div>)}
+              {preview.lines.map((l) => (
+                <div key={l.id}>
+                  <div>• {l.name}: {l.items.join(', ')}</div>
+                  {l.sameName.length > 0 && <div style={{ marginLeft: 14, color: TOK.inprogFg }}>A task with the same name already exists in this work stream: {l.sameName.join(', ')}</div>}
+                  {l.outside.length > 0 && <div style={{ marginLeft: 14, color: TOK.inprogFg }}>Outside work stream dates — PM date edits may be refused: {l.outside.join(', ')}</div>}
+                </div>
+              ))}
               {(preview.exists.length > 0 || preview.inactive.length > 0 || preview.noWs.length > 0 || preview.invalid.length > 0) && (
                 <div style={{ marginTop: 6, color: TOK.muted }}>
                   <div style={{ fontWeight: 600 }}>Skipped</div>
@@ -285,6 +306,12 @@ export function RecurringModal({ Modal, project, people = [], onSave, onGenerate
                   {preview.noWs.length > 0 && <div>Work stream missing: {preview.noWs.join(', ')}</div>}
                   {preview.invalid.length > 0 && <div>Invalid template: {preview.invalid.join(', ')}</div>}
                 </div>
+              )}
+              {preview.nonMembers.length > 0 && (
+                <div style={{ marginTop: 6, color: TOK.inprogFg }}>Not a member yet — will be added as member: {preview.nonMembers.join(', ')}</div>
+              )}
+              {preview.ambiguous.length > 0 && (
+                <div style={{ marginTop: 6, color: TOK.danger }}>PIC name is not unique — pick another or leave empty (created without PIC): {preview.ambiguous.join(', ')}</div>
               )}
               {preview.noPic.length > 0 && (
                 <div style={{ marginTop: 6, color: TOK.danger }}>No PIC (not in People directory): {preview.noPic.join(', ')}</div>

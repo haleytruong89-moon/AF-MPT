@@ -126,26 +126,43 @@ export function periodsDueInQuarter(template, year, quarter) {
   return out;
 }
 
-/** Build the tasks to create for a quarter. Idempotent against `existing` (any status). */
-export function generateQuarter({ templates, existing, year, quarter, nameOfUid, wsExists, idOf }) {
+const safeId = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, '_');
+/**
+ * Stable id of the task a template creates for a period (review I1): a second tab / device whose
+ * tree is stale creates the same doc id, and the v2 executor refuses a create of an existing doc.
+ */
+export const recurringTaskId = (templateId, period) => `t_rc_${safeId(templateId)}_${safeId(period)}`;
+
+/**
+ * Build the tasks to create for a quarter. Idempotent against `existing` (any status) and against
+ * `existingIds` (every task id of the project). `isAmbiguous(uid)`: the PIC's directory name is not
+ * unique, so the tasks are created without PIC and the template is listed in `ambiguousPic`.
+ */
+export function generateQuarter({ templates, existing, existingIds = [], year, quarter, nameOfUid, wsExists, isAmbiguous = () => false }) {
   const create = [];
   const skipped = [];
   const noPic = [];
+  const ambiguousPic = [];
   const seen = new Set((existing || []).map((e) => `${e.recurringId}|${e.period}`));
+  const ids = new Set(existingIds);
   for (const t of templates || []) {
     if (!t.active) { skipped.push({ templateId: t.id, period: null, reason: 'inactive' }); continue; }
     if (validateTemplate(t)) { skipped.push({ templateId: t.id, period: null, reason: 'invalid' }); continue; }
     if (!wsExists(t.workstreamId)) { skipped.push({ templateId: t.id, period: null, reason: 'no-workstream' }); continue; }
-    const pic = t.picUid ? (nameOfUid(t.picUid) || null) : null;
-    if (t.picUid && !pic) noPic.push(t.id);
+    const ambiguous = !!t.picUid && isAmbiguous(t.picUid);
+    const pic = t.picUid && !ambiguous ? (nameOfUid(t.picUid) || null) : null;
+    if (ambiguous) ambiguousPic.push(t.id);
+    else if (t.picUid && !pic) noPic.push(t.id);
     for (const p of periodsDueInQuarter(t, year, quarter)) {
       const key = `${t.id}|${p.period}`;
-      if (seen.has(key)) { skipped.push({ templateId: t.id, period: p.period, reason: 'exists' }); continue; }
+      const id = recurringTaskId(t.id, p.period);
+      if (seen.has(key) || ids.has(id)) { skipped.push({ templateId: t.id, period: p.period, reason: 'exists' }); continue; }
       seen.add(key);
+      ids.add(id);
       create.push({
         workstreamId: t.workstreamId,
         task: {
-          id: idOf('t'),
+          id,
           name: `${t.name} · ${periodLabel(t.frequency, p.period)}`,
           status: 'Planned',
           pic,
@@ -166,7 +183,7 @@ export function generateQuarter({ templates, existing, year, quarter, nameOfUid,
       });
     }
   }
-  return { create, skipped, noPic };
+  return { create, skipped, noPic, ambiguousPic };
 }
 
 /** New ids for a roll-forward copy; drops templates whose work stream has no mapping. */
@@ -214,14 +231,19 @@ export function diffTemplates(before, after) {
 /** Inputs of generateQuarter taken from a project tree: every task's (recurringId, period), any status. */
 export function generationInputs(tree) {
   const existing = [];
+  const existingIds = [];
   const wsIds = new Set();
   for (const pg of tree?.programs || []) {
     for (const ws of pg.workstreams || []) {
       wsIds.add(ws.id);
-      for (const t of ws.tasks || []) if (t && t.recurringId) existing.push({ recurringId: t.recurringId, period: t.period });
+      for (const t of ws.tasks || []) {
+        if (!t) continue;
+        if (t.id) existingIds.push(t.id);
+        if (t.recurringId) existing.push({ recurringId: t.recurringId, period: t.period });
+      }
     }
   }
-  return { existing, wsExists: (id) => wsIds.has(id) };
+  return { existing, existingIds, wsExists: (id) => wsIds.has(id) };
 }
 
 /**
@@ -249,4 +271,43 @@ export function appendGenerated(tree, create) {
     return { ...pg, workstreams };
   });
   return changed ? { ...tree, programs } : tree;
+}
+
+const REASON_TEXT = { exists: 'already exist', inactive: 'inactive', 'no-workstream': 'work stream missing', invalid: 'invalid' };
+/** Toast when a run creates nothing, with the actual reasons (review M7). */
+export function nothingToCreateText(result, label) {
+  const counts = new Map();
+  for (const x of result?.skipped || []) counts.set(x.reason, (counts.get(x.reason) || 0) + 1);
+  const parts = Object.keys(REASON_TEXT).filter((k) => counts.has(k)).map((k) => `${counts.get(k)} ${REASON_TEXT[k]}`);
+  return parts.length ? `Nothing to create for ${label}: ${parts.join(', ')}.` : `Nothing to create for ${label}: no template has a period due in it.`;
+}
+
+const fold = (s) => String(s || '').trim().toLowerCase();
+/**
+ * Preview warnings for a generate run (review I2, M5, M8):
+ * - nonMemberUids: PIC uids of created tasks who are not project members (added as members on Create);
+ * - sameName: ids of created tasks whose name already exists on a task of the same work stream;
+ * - outsideWs: ids of created tasks whose start / end fall outside the work stream's dates
+ *   (`tree.__v2.roles.workstreams[id]` when present, else the tree work stream).
+ */
+export function previewChecks({ tree, templates, create, memberUids = [] }) {
+  const members = new Set(memberUids);
+  const tplById = new Map((templates || []).map((t) => [t.id, t]));
+  const wsById = new Map();
+  for (const pg of tree?.programs || []) for (const ws of pg.workstreams || []) wsById.set(ws.id, ws);
+  const nonMemberUids = [];
+  const sameName = new Set();
+  const outsideWs = new Set();
+  for (const c of create || []) {
+    const t = tplById.get(c.task.recurringId);
+    if (c.task.pic && t?.picUid && !members.has(t.picUid) && !nonMemberUids.includes(t.picUid)) nonMemberUids.push(t.picUid);
+    const ws = wsById.get(c.workstreamId);
+    if (!ws) continue;
+    if ((ws.tasks || []).some((x) => x && fold(x.name) === fold(c.task.name))) sameName.add(c.task.id);
+    const w = tree?.__v2?.roles?.workstreams?.[ws.id] || ws;
+    const startOk = c.task.start == null || w.start == null || c.task.start >= w.start;
+    const endOk = c.task.end == null || w.end == null || c.task.end <= w.end;
+    if (!startOk || !endOk) outsideWs.add(c.task.id);
+  }
+  return { nonMemberUids, sameName, outsideWs };
 }

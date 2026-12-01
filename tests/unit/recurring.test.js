@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   FREQUENCIES, periodEnd, periodLabel, addWorkingDays, dueDate, validateTemplate,
   periodsDueInQuarter, generateQuarter, remapTemplates, describeRule, diffTemplates, appendGenerated, generationInputs,
+  recurringTaskId, nothingToCreateText, previewChecks,
 } from '../../src/recurring.js';
 
 const md = (monthsAfter, day) => ({ type: 'monthDay', monthsAfter, day });
@@ -90,6 +91,22 @@ describe('generateQuarter', () => {
       { templateId: 'c', period: null, reason: 'invalid' },
     ]);
   });
+  it('stable task ids (review I1): same ids on every run; an existing id counts as exists', () => {
+    const a = generateQuarter({ ...base, existing: [], templates: [tpl()] });
+    const b = generateQuarter({ ...base, existing: [], templates: [tpl()] });
+    expect(a.create.map((c) => c.task.id)).toEqual(['t_rc_r1_2026-12', 't_rc_r1_2027-01', 't_rc_r1_2027-02']);
+    expect(b.create.map((c) => c.task.id)).toEqual(a.create.map((c) => c.task.id));
+    expect(recurringTaskId('rt_m1x.9/z', '2027-Q1')).toBe('t_rc_rt_m1x_9_z_2027-Q1');
+    const c = generateQuarter({ ...base, existing: [], existingIds: ['t_rc_r1_2027-01'], templates: [tpl()] });
+    expect(c.create.map((x) => x.task.period)).toEqual(['2026-12', '2027-02']);
+    expect(c.skipped).toEqual([{ templateId: 'r1', period: '2027-01', reason: 'exists' }]);
+  });
+  it('ambiguous PIC name (review M2): no PIC, listed in ambiguousPic, not in noPic', () => {
+    const r = generateQuarter({ ...base, existing: [], isAmbiguous: (u) => u === 'u1', templates: [tpl({ picUid: 'u1' })] });
+    expect(r.create.every((c) => c.task.pic === null)).toBe(true);
+    expect(r.ambiguousPic).toEqual(['r1']);
+    expect(r.noPic).toEqual([]);
+  });
   it('maps PIC and reports noPic', () => {
     const a = generateQuarter({ ...base, existing: [], templates: [tpl({ picUid: 'u1' })] });
     expect(a.create[0].task.pic).toBe('Lybk');
@@ -131,7 +148,7 @@ describe('remapTemplates', () => {
   it('maps ids and drops unmapped work streams', () => {
     const out = remapTemplates(
       [tpl(), tpl({ id: 'r2', workstreamId: 'w9' })],
-      { programs: { p1: 'P1n' }, workstreams: { w1: 'W1n' } }, idOf,
+      { programs: { p1: 'P1n' }, workstreams: { w1: 'W1n' } }, (k) => `${k}_new`,
     );
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ programId: 'P1n', workstreamId: 'W1n' });
@@ -214,12 +231,49 @@ describe('generationInputs', () => {
     const t = { programs: [{ id: 'p1', workstreams: [{ id: 'w1', tasks: [
       { id: 'a', recurringId: 'r1', period: '2027-01', status: 'Dropped' }, { id: 'b' },
     ] }] }] };
-    const { existing, wsExists } = generationInputs(t);
+    const { existing, existingIds, wsExists } = generationInputs(t);
     expect(existing).toEqual([{ recurringId: 'r1', period: '2027-01' }]);
+    expect(existingIds).toEqual(['a', 'b']);
     expect(wsExists('w1')).toBe(true);
     expect(wsExists('w9')).toBe(false);
     const g = generateQuarter({ templates: [tpl({ id: 'r1' })], existing, year: 2027, quarter: 'Q1', nameOfUid: () => null, wsExists, idOf });
     expect(g.create.map((c) => c.task.period)).toEqual(['2026-12', '2027-02']);
     expect(g.skipped).toEqual([{ templateId: 'r1', period: '2027-01', reason: 'exists' }]);
+  });
+});
+
+describe('nothingToCreateText (review M7)', () => {
+  it('states the actual reasons', () => {
+    const r = { skipped: [
+      { templateId: 'a', period: '2027-01', reason: 'exists' }, { templateId: 'a', period: '2027-02', reason: 'exists' },
+      { templateId: 'b', period: null, reason: 'inactive' }, { templateId: 'c', period: null, reason: 'no-workstream' },
+      { templateId: 'd', period: null, reason: 'invalid' },
+    ] };
+    expect(nothingToCreateText(r, 'Q1 2027')).toBe('Nothing to create for Q1 2027: 2 already exist, 1 inactive, 1 work stream missing, 1 invalid.');
+    expect(nothingToCreateText({ skipped: [] }, 'Q1 2027')).toBe('Nothing to create for Q1 2027: no template has a period due in it.');
+  });
+});
+
+describe('previewChecks (review I2, M5, M8)', () => {
+  const tree = {
+    programs: [{ id: 'p1', workstreams: [
+      { id: 'w1', start: '2027-01-01', end: '2027-02-28', tasks: [{ id: 'x', name: 'vat return · jan 2027 ' }] },
+      { id: 'w2', tasks: [] },
+    ] }],
+    __v2: { roles: { workstreams: { w2: { start: '2027-03-01', end: null } } } },
+  };
+  const templates = [tpl({ id: 'r1', picUid: 'u1' }), tpl({ id: 'r2', workstreamId: 'w2', picUid: 'u2' }), tpl({ id: 'r3', picUid: 'u3' })];
+  const mk = (id, rid, ws, name, start, end, pic) => ({ workstreamId: ws, task: { id, recurringId: rid, name, start, end, pic } });
+  it('non-members, same name in the work stream, outside work stream dates', () => {
+    const create = [
+      mk('a', 'r1', 'w1', 'VAT return · Jan 2027', '2027-02-15', '2027-02-22', 'Lybk'),
+      mk('b', 'r1', 'w1', 'VAT return · Feb 2027', '2027-03-15', '2027-03-22', 'Lybk'),
+      mk('c', 'r2', 'w2', 'PIT · Jan 2027', '2027-02-15', '2027-02-22', 'Bob'),
+      mk('d', 'r3', 'w1', 'CIT · Q4 2026', '2027-01-20', '2027-01-27', null), // no PIC: not counted
+    ];
+    const r = previewChecks({ tree, templates, create, memberUids: ['u2'] });
+    expect(r.nonMemberUids).toEqual(['u1']);
+    expect([...r.sameName]).toEqual(['a']);
+    expect([...r.outsideWs].sort()).toEqual(['b', 'c']);
   });
 });
