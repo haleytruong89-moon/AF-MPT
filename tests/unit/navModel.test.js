@@ -53,6 +53,13 @@ describe('nav model', () => {
     expect(member.management).toEqual([]);
   });
 
+  it('NM-4b closed list includes a closed project not loaded yet (name from meta.names)', () => {
+    const projects = { a: proj('a', []), b: proj('b', [], { lifecycle: 'closed' }) };
+    const m = navModel({ tier: 'owner', projects, activeIds: ['a'], closedIds: ['b', 'c', 'd'], names: { b: 'Old B', c: 'Closed C' }, now: NOW });
+    expect(m.closed).toEqual([{ id: 'b', name: 'B' }, { id: 'c', name: 'Closed C' }]);
+    expect(m.projects.map((p) => p.id)).toEqual(['a']);
+  });
+
   it('NM-5 View as: only My Work, no projects, no management', () => {
     const m = navModel({ tier: 'owner', impersonating: true, projects: { a: proj('a', []) }, activeIds: ['a'], closedIds: [], now: NOW });
     expect(m).toEqual({ mine: [{ id: 'my-work', label: 'My Work' }], management: [], projectTabs: [], projects: [], closed: [] });

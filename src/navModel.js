@@ -45,7 +45,7 @@ export function projectDot(project, now = new Date()) {
   return { tone: 'green', title: 'On track' };
 }
 
-export function navModel({ tier, impersonating = false, projects = {}, activeIds = [], closedIds = [], now = new Date() }) {
+export function navModel({ tier, impersonating = false, projects = {}, activeIds = [], closedIds = [], names = {}, now = new Date() }) {
   if (impersonating) return { mine: [{ id: 'my-work', label: 'My Work' }], management: [], projectTabs: [], projects: [], closed: [] };
   const tabs = tabsFor(tier);
   const byId = new Map(tabs.map((t) => [t.id, t]));
@@ -56,7 +56,10 @@ export function navModel({ tier, impersonating = false, projects = {}, activeIds
     management: pick(MANAGEMENT_IDS),
     projectTabs: pick(PROJECT_TAB_IDS),
     projects: activeIds.filter((id) => projects[id]).map((id) => ({ id, name: projects[id].name || '(unknown)', pct: projectPct(projects[id]), dot: projectDot(projects[id], now) })),
-    closed: closedIds.filter((id) => projects[id]).map((id) => ({ id, name: projects[id].name || '(unknown)' })),
+    // S13: closed projects may not be loaded yet; their name comes from meta.names. Loaded name wins.
+    closed: closedIds
+      .filter((id) => projects[id] || names[id])
+      .map((id) => ({ id, name: projects[id]?.name || names[id] || '(unknown)' })),
   };
 }
 
