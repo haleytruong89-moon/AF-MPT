@@ -13276,6 +13276,7 @@ export default function App() {
       const results = await Promise.all(ids.map((pid) => loadProject(pid)));
       ids.forEach((pid, i) => { if (results[i]) ps[pid] = ensureProjectRaid(results[i]); });
       setLoadFailed(loadFailures(ids, results));
+      for (const pid of loadFailures(ids, results)) failedRef.current.add(pid);
       setProjects(ps);
       lastLoadAt.current = Date.now();
 
@@ -13348,7 +13349,7 @@ export default function App() {
   // Audit 25/11 wave 2 (R3): scope when a project is opened. Managers default to their program;
   // everyone gets back the choice they made last time for that project ('' = all).
   const scopeFor = useCallback((pid) => {
-    const p = projects?.[pid];
+    const p = projects?.[pid] || projectsRef.current[pid];
     const remembered = readScope(pid);
     if (tier === 'manager') return initialScope({ project: p, uid: authUser?.uid || null, remembered });
     return remembered ? validScope(p, remembered) : null;
@@ -13389,12 +13390,23 @@ export default function App() {
   metaRef.current = meta;
   const [loadingClosed, setLoadingClosed] = useState(false);
   const allLoadRef = useRef(null);
-  const ensureLoaded = useCallback(async (ids) => {
-    const missing = (ids || []).filter((pid) => !projectsRef.current[pid]);
-    if (!missing.length) return true;
-    const results = await Promise.all(missing.map((pid) => loadProject(pid).catch(() => null)));
+  // Ids whose load failed: background loads (view effect, focus reload) skip them; explicit actions
+  // (Retry, opening the project, year close, backup, restore...) try again.
+  const failedRef = useRef(new Set());
+  const ensureLoaded = useCallback(async (ids, { skipFailed = false } = {}) => {
+    const want = ids || [];
+    const already = want.filter((pid) => projectsRef.current[pid]);
+    const missing = want.filter((pid) => !projectsRef.current[pid] && !(skipFailed && failedRef.current.has(pid)));
+    // A project in meta when the load started but gone when it lands (deleted, access removed) is not re-added.
+    const startIds = new Set(metaRef.current?.projectIds || []);
+    const results = missing.length ? await Promise.all(missing.map((pid) => loadProject(pid).catch(() => null))) : [];
+    const nowIds = new Set(metaRef.current?.projectIds || []);
     const add = {};
-    missing.forEach((pid, i) => { if (results[i] && !projectsRef.current[pid]) add[pid] = ensureProjectRaid(results[i]); });
+    missing.forEach((pid, i) => {
+      if (!results[i] || projectsRef.current[pid]) return;
+      if (startIds.has(pid) && !nowIds.has(pid)) return;
+      add[pid] = ensureProjectRaid(results[i]);
+    });
     if (Object.keys(add).length) {
       projectsRef.current = { ...projectsRef.current, ...add };
       setProjects((prev) => {
@@ -13404,27 +13416,37 @@ export default function App() {
       });
     }
     const failed = missing.filter((_, i) => !results[i]);
-    if (failed.length) setLoadFailed((prev) => [...new Set([...prev, ...failed])]);
+    const ok = new Set([...already, ...missing.filter((_, i) => results[i])]);
+    for (const pid of ok) failedRef.current.delete(pid);
+    for (const pid of failed) failedRef.current.add(pid);
+    if (ok.size || failed.length) setLoadFailed((prev) => [...new Set([...prev.filter((pid) => !ok.has(pid)), ...failed])]);
     return failed.length === 0;
   }, []);
-  /** Loads every project in meta.projectIds. Resolves to the full projects map, or null if one failed. */
-  const ensureAllLoaded = useCallback(() => {
-    if (allLoadRef.current) return allLoadRef.current;
-    const ids = metaRef.current?.projectIds || [];
-    if (ids.every((pid) => projectsRef.current[pid])) return Promise.resolve(projectsRef.current);
-    setLoadingClosed(true);
-    const p = ensureLoaded(ids)
-      .then((ok) => (ok ? projectsRef.current : null))
-      .finally(() => { allLoadRef.current = null; setLoadingClosed(false); });
-    allLoadRef.current = p;
-    return p;
+  /**
+   * Loads every project in meta.projectIds (one run at a time: a call made while one runs waits for it,
+   * then loads what is still missing). Resolves to the full projects map, or null if one is missing.
+   * showLoading: the screens show "Loading closed projects…" meanwhile; only set when ids are pending.
+   */
+  const ensureAllLoaded = useCallback(async ({ skipFailed = false, showLoading = false } = {}) => {
+    while (allLoadRef.current) await allLoadRef.current;
+    const pending = (metaRef.current?.projectIds || []).filter((pid) => !projectsRef.current[pid] && !(skipFailed && failedRef.current.has(pid)));
+    if (pending.length) {
+      if (showLoading) setLoadingClosed(true);
+      const p = ensureLoaded(pending).finally(() => { allLoadRef.current = null; if (showLoading) setLoadingClosed(false); });
+      allLoadRef.current = p;
+      await p;
+    }
+    return (metaRef.current?.projectIds || []).every((pid) => projectsRef.current[pid]) ? projectsRef.current : null;
   }, [ensureLoaded]);
   // Layout effect: the loading text replaces the numbers before the first paint of the view.
+  // Keyed on the id list (not the meta object) so unrelated meta changes do not re-run it.
+  const projectIdsKey = (meta?.projectIds || []).join('|');
   useLayoutEffect(() => {
-    if (meta && isOwner && needsAllProjects(view)) ensureAllLoaded();
-  }, [view, meta, isOwner, ensureAllLoaded]);
+    if (projectIdsKey && isOwner && needsAllProjects(view)) ensureAllLoaded({ skipFailed: true, showLoading: true });
+  }, [view, projectIdsKey, isOwner, ensureAllLoaded]);
   const holdAll = loadingClosed && needsAllProjects(view);
-  const openActivityLog = (pid) => { ensureAllLoaded(); setActivityLogFor(pid); };
+  const openActivityLog = (pid) => { ensureAllLoaded({ showLoading: true }); setActivityLogFor(pid); };
+  const openMyRecord = () => ensureAllLoaded({ showLoading: true });
   const myWorkBadge = useMemo(() => {
     if (!author) return 0;
     const w = computeMyWork(author, activeProjects, isOwner, userPrefs?.lastSeenMyWorkAt, dirIndex, verifiedEmail, authUser?.uid || null);
@@ -13662,6 +13684,10 @@ export default function App() {
           return next;
         });
         setMeta((prev) => (prev ? { ...prev, projectIds: ids, closedIds: boot.meta.closedIds || [], names: boot.meta.names || prev.names } : prev));
+        // S13: a project shared with me or reopened since the last load is loaded now (not closed ones).
+        const closedNow = new Set(boot.meta.closedIds || []);
+        const newOpen = ids.filter((pid) => !projectsRef.current[pid] && !closedNow.has(pid));
+        if (newOpen.length) await ensureLoaded(newOpen, { skipFailed: true });
       } catch (e) {
         console.warn('[focus reload] failed', e);
       } finally {
@@ -13675,7 +13701,7 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [ensureLoaded]); // stable (useCallback with no deps): the listeners are added once
   // W5: activity writes bump the same pending counter and report failures under their own saveState key.
   const activityTrack = useMemo(() => ({
     start: () => bumpPending(1),
@@ -14627,8 +14653,8 @@ export default function App() {
 
   const switchProject = async (id) => {
     if (!id || !meta) return;
-    // S13: a closed project is loaded when it is opened.
-    if (id !== '__all__' && !projectsRef.current[id]) ensureLoaded([id]);
+    // S13: a closed project is loaded when it is opened (before the scope is worked out).
+    if (id !== '__all__' && !projectsRef.current[id]) await ensureLoaded([id]);
     setCurrentId(id);
     setSelectedTaskId(null);
     setScopeProgramId(scopeFor(id)); // audit 25/11 wave 2 (R3): remembered choice, else my program
@@ -14653,14 +14679,8 @@ export default function App() {
     return () => { cancelled = true; };
   }, [view, currentId, activityLoadedId]);
 
-  const retryFailedLoads = async () => {
-    const ids = loadFailed;
-    const results = await Promise.all(ids.map((pid) => loadProject(pid)));
-    const got = {};
-    ids.forEach((pid, i) => { if (results[i]) got[pid] = ensureProjectRaid(results[i]); });
-    if (Object.keys(got).length) setProjects((prev) => ({ ...prev, ...got }));
-    setLoadFailed(loadFailures(ids, results));
-  };
+  // M3: adds only projects still missing (a copy loaded and edited meanwhile is kept); loaded ids leave the banner.
+  const retryFailedLoads = () => ensureLoaded(loadFailed);
 
   const changeOwnership = async (action, newOwner) => {
     if (transferLocked(meta)) { showToast(TRANSFER_LOCKED_MESSAGE); return false; }
@@ -15109,7 +15129,7 @@ export default function App() {
                 <MyWorkView
                   projects={activeProjects}
                   allProjects={projects}
-                  onRecordOpen={ensureAllLoaded}
+                  onRecordOpen={openMyRecord}
                   loadingClosed={loadingClosed}
                   author={effectiveAuthor}
                   authorEmail={impersonatingAs ? null : verifiedEmail}
