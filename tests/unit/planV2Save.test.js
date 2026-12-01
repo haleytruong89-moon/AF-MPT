@@ -387,6 +387,18 @@ describe('planV2Save', () => {
     expect(r.metaPatch).toEqual({ name: 'Renamed project' });
   });
 
+  it('recurring templates (project-doc field, R-d): changed -> metaPatch.recurring; unchanged -> none', () => {
+    const loaded = makeLoaded();
+    const tpl = { id: 'rt1', name: 'VAT return', programId: 'pg1', workstreamId: 'w1', picUid: 'uid1', frequency: 'monthly', due: { type: 'monthDay', monthsAfter: 1, day: 20 }, startOffsetDays: 7, estHours: 4, active: true };
+    loaded.meta.recurring = [tpl];
+    expect(planV2Save(loaded, treeOf(loaded), ctx({ isOwner: true }))).toEqual({ batches: [], metaPatch: null, refused: null });
+    const tree = treeOf(loaded);
+    tree.recurring = [{ ...tpl, startOffsetDays: 10 }, { ...tpl, id: 'rt2', name: 'PIT return' }];
+    const r = planV2Save(loaded, tree, ctx({ isOwner: true }));
+    expect(r.batches).toEqual([]);
+    expect(r.metaPatch).toEqual({ recurring: tree.recurring });
+  });
+
   it('removed meta field -> DELETE_FIELD sentinel', () => {
     const loaded = makeLoaded();
     const tree = treeOf(loaded);

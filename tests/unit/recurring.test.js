@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   FREQUENCIES, periodEnd, periodLabel, addWorkingDays, dueDate, validateTemplate,
-  periodsDueInQuarter, generateQuarter, remapTemplates,
+  periodsDueInQuarter, generateQuarter, remapTemplates, describeRule, diffTemplates,
 } from '../../src/recurring.js';
 
 const md = (monthsAfter, day) => ({ type: 'monthDay', monthsAfter, day });
@@ -143,5 +143,39 @@ describe('long monthsAfter reaches last year', () => {
   it('monthly 3 months after: Q1 2027 includes Oct-Dec 2026', () => {
     const t = { id: 'r', name: 'X', programId: 'p', workstreamId: 'w', picUid: null, frequency: 'monthly', due: { type: 'monthDay', monthsAfter: 3, day: 'last' }, startOffsetDays: 7, estHours: null, active: true };
     expect(periodsDueInQuarter(t, 2027, 'Q1').map((p) => p.period)).toEqual(['2026-10', '2026-11', '2026-12']);
+  });
+});
+
+describe('describeRule', () => {
+  it('the three plan examples', () => {
+    expect(describeRule(md(1, 20))).toBe('20th of next month');
+    expect(describeRule(md(1, 'last'))).toBe('Last day, 1 month after');
+    expect(describeRule({ type: 'workday', n: 5 })).toBe('5th working day after');
+  });
+  it('other values and ordinals', () => {
+    expect(describeRule(md(3, 'last'))).toBe('Last day, 3 months after');
+    expect(describeRule(md(2, 1))).toBe('1st, 2 months after');
+    expect(describeRule(md(1, 2))).toBe('2nd of next month');
+    expect(describeRule(md(1, 3))).toBe('3rd of next month');
+    expect(describeRule(md(1, 11))).toBe('11th of next month');
+    expect(describeRule(md(1, 12))).toBe('12th of next month');
+    expect(describeRule(md(1, 13))).toBe('13th of next month');
+    expect(describeRule(md(1, 21))).toBe('21st of next month');
+    expect(describeRule(md(1, 22))).toBe('22nd of next month');
+    expect(describeRule({ type: 'workday', n: 1 })).toBe('1st working day after');
+    expect(describeRule({ type: 'workday', n: 23 })).toBe('23rd working day after');
+    expect(describeRule({ type: 'monthDay', monthsAfter: 0, day: 5 })).toBe('Invalid rule');
+    expect(describeRule(null)).toBe('Invalid rule');
+  });
+});
+
+describe('diffTemplates', () => {
+  it('counts added, changed, removed by id', () => {
+    const a = tpl({ id: 'a' });
+    const b = tpl({ id: 'b' });
+    const c = tpl({ id: 'c' });
+    expect(diffTemplates([a, b, c], [a, { ...b, estHours: 3 }, tpl({ id: 'd' })])).toEqual({ added: 1, changed: 1, removed: 1 });
+    expect(diffTemplates(undefined, [a])).toEqual({ added: 1, changed: 0, removed: 0 });
+    expect(diffTemplates([a], [a])).toEqual({ added: 0, changed: 0, removed: 0 });
   });
 });

@@ -62,6 +62,8 @@ import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYe
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
+import { RecurringModal } from './components/RecurringModal';
+import { diffTemplates } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
 import { taskUrl, parseDeepLink } from './deepLink';
 import { RolePicker } from './components/RolePicker';
@@ -13197,6 +13199,7 @@ export default function App() {
   viewRef.current = view;
   const [activityLogFor, setActivityLogFor] = useState(null);
   const [showReplacePerson, setShowReplacePerson] = useState(false); // W3-D2: null = closed, '' = all projects, pid
+  const [showRecurring, setShowRecurring] = useState(false); // Work structure part 2: recurring templates (Owner, Operation v2)
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [toast, setToast] = useState(null);
   const [activity, setActivity] = useState([]);
@@ -13607,6 +13610,10 @@ export default function App() {
   const rolePeople = useMemo(() => (project?.__v2
     ? rolePickerPeople({ dirEntries, memberUids: v2MemberUidsNow(project.id), isOwner })
     : []), [project, dirEntries, isOwner]);
+  // Recurring templates: active directory people with a uid; name = the string PIC pickers store (R-i).
+  const recurringPeople = useMemo(() => (dirEntries || []).filter((e) => e && e.uid && e.status !== 'deactivated')
+    .map((e) => ({ uid: e.uid, name: e.displayName || e.email }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi')), [dirEntries]);
 
   // P2.3: Owner-only notice, once per project, when a v2 project loaded with orphans.
   const orphanToastShown = useRef(new Set());
@@ -14758,6 +14765,15 @@ export default function App() {
     logActivityForProject(pid, { type: 'project_closed', description: `Closed project "${p.name}"` });
     showToast(`Closed “${p.name}”`);
   };
+  // Work structure part 2 (R-d): templates are the project-doc field `recurring`, whole array per save.
+  const saveRecurring = (pid, templates) => {
+    const latest = getLatestProject(pid);
+    if (!latest || !latest.__v2 || !isOwner || impersonatingAs) return;
+    const { added, changed, removed } = diffTemplates(latest.recurring, templates);
+    updateProject({ ...latest, recurring: templates });
+    logActivityForProject(pid, { type: 'recurring_changed', description: `Recurring templates: ${templates.length} (added ${added}, changed ${changed}, removed ${removed})` });
+    showToast('Recurring templates saved');
+  };
   const reopenProject = async (pid) => {
     const p = projectsRef.current[pid];
     if (!p || !isOwner || impersonatingAs) return;
@@ -15379,6 +15395,9 @@ export default function App() {
                 { separator: true },
                 { label: 'Project settings…', icon: <Edit2 size={13} />, onClick: () => setShowProjectSettings(true) },
               ] : []),
+              ...(isOwner && project?.__v2 && projectKind(project) === 'operation' ? [
+                { label: 'Recurring tasks…', icon: <RefreshCw size={13} />, onClick: () => setShowRecurring(true) },
+              ] : []),
               // B4: deleting a whole project is workspace-owner only.
               ...(isOwner && project ? [
                 { label: meta.projectIds.length > 1 ? 'Delete project' : 'Delete project (need 2+)', icon: <Trash2 size={13} />, danger: true, onClick: deleteCurrentProject },
@@ -15447,6 +15466,10 @@ export default function App() {
         {showReplacePerson && project?.__v2 && isOwner && !impersonatingAs && (
           <ReplacePersonModal project={project} roles={project.__v2.roles || null} dirEntries={dirEntries} dirIndex={dirIndex}
             onApply={(args) => replacePerson(project.id, args)} onClose={() => setShowReplacePerson(false)} />
+        )}
+        {showRecurring && project?.__v2 && isOwner && !impersonatingAs && projectKind(project) === 'operation' && (
+          <RecurringModal Modal={Modal} project={project} people={recurringPeople} dialogs={dialogs} idOf={uid}
+            onSave={(templates) => saveRecurring(project.id, templates)} onClose={() => setShowRecurring(false)} />
         )}
         {showProjectSettings && project && (
           <ProjectSettingsModal

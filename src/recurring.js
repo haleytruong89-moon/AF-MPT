@@ -179,3 +179,34 @@ export function remapTemplates(templates, idMap, idOf) {
   }
   return out;
 }
+
+/** English ordinal: 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 23rd. */
+export function ordinal(n) {
+  const v = n % 100;
+  if (v >= 11 && v <= 13) return `${n}th`;
+  return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'}`;
+}
+
+/** Due rule in words, e.g. "20th of next month", "Last day, 1 month after", "5th working day after". */
+export function describeRule(rule) {
+  if (!validRule(rule)) return 'Invalid rule';
+  if (rule.type === 'workday') return `${ordinal(rule.n)} working day after`;
+  const months = `${rule.monthsAfter} month${rule.monthsAfter === 1 ? '' : 's'} after`;
+  if (rule.day === 'last') return `Last day, ${months}`;
+  if (rule.monthsAfter === 1) return `${ordinal(rule.day)} of next month`;
+  return `${ordinal(rule.day)}, ${months}`;
+}
+
+/** Counts for the 'recurring_changed' activity line (templates matched by id). */
+export function diffTemplates(before, after) {
+  const old = new Map((before || []).map((t) => [t.id, JSON.stringify(t)]));
+  const ids = new Set((after || []).map((t) => t.id));
+  let added = 0;
+  let changed = 0;
+  for (const t of after || []) {
+    if (!old.has(t.id)) added += 1;
+    else if (old.get(t.id) !== JSON.stringify(t)) changed += 1;
+  }
+  const removed = [...old.keys()].filter((id) => !ids.has(id)).length;
+  return { added, changed, removed };
+}
