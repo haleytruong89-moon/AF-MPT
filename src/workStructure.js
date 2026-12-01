@@ -85,5 +85,12 @@ export function settingsKindPatch({ kind, year, creditPoints }) {
   };
 }
 
-export const NEEDS_ALL_VIEWS = ['credit-report', 'activity', 'team-overview', 'portfolio'];
+// Portfolio is not here: it shows active projects only, and the Owner lands on it (S13: no full load at start).
+export const NEEDS_ALL_VIEWS = ['credit-report', 'activity', 'team-overview'];
 export const needsAllProjects = (view) => NEEDS_ALL_VIEWS.includes(view);
+
+/** S13: ids to load at start = all minus closed, plus the current project even if closed. Keeps order. */
+export function bootIds({ projectIds, closedIds, currentId }) {
+  const closed = new Set(closedIds || []);
+  return (projectIds || []).filter((id) => !closed.has(id) || id === currentId);
+}

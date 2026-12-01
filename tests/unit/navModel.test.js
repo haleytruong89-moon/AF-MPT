@@ -43,7 +43,7 @@ describe('nav model', () => {
     expect(owner.management.map((i) => i.id)).toEqual(['portfolio', 'team-overview', 'credit-report', 'activity']);
     expect(owner.management.map((i) => i.label)).toEqual(['Portfolio', 'Team', 'Credits', 'Coaching']);
     expect(owner.projectTabs.map((i) => i.id)).toEqual(PROJECT_TAB_IDS);
-    expect(owner.projects).toEqual([{ id: 'a', name: 'A', pct: 0, dot: { tone: 'green', title: 'On track' } }]);
+    expect(owner.change).toEqual([{ id: 'a', name: 'A', pct: 0, dot: { tone: 'green', title: 'On track' } }]);
     expect(owner.closed).toEqual([{ id: 'b', name: 'B' }]);
     const manager = navModel({ ...base, tier: 'manager' });
     expect(manager.management).toEqual([]);
@@ -53,9 +53,32 @@ describe('nav model', () => {
     expect(member.management).toEqual([]);
   });
 
+  it('NM-4b closed list includes a closed project not loaded yet (name from meta.names)', () => {
+    const projects = { a: proj('a', []), b: proj('b', [], { lifecycle: 'closed' }) };
+    const m = navModel({ tier: 'owner', projects, activeIds: ['a'], closedIds: ['b', 'c', 'd'], names: { b: 'Old B', c: 'Closed C' }, now: NOW });
+    expect(m.closed).toEqual([{ id: 'b', name: 'B' }, { id: 'c', name: 'Closed C' }, { id: 'd', name: '(unnamed)' }]);
+    expect(m.change.map((p) => p.id)).toEqual(['a']);
+  });
+
+  it('NM-4c closed project with no name anywhere is still listed as (unnamed)', () => {
+    const m = navModel({ tier: 'owner', projects: {}, activeIds: [], closedIds: ['x'], names: {}, now: NOW });
+    expect(m.closed).toEqual([{ id: 'x', name: '(unnamed)' }]);
+  });
+
   it('NM-5 View as: only My Work, no projects, no management', () => {
     const m = navModel({ tier: 'owner', impersonating: true, projects: { a: proj('a', []) }, activeIds: ['a'], closedIds: [], now: NOW });
-    expect(m).toEqual({ mine: [{ id: 'my-work', label: 'My Work' }], management: [], projectTabs: [], projects: [], closed: [] });
+    expect(m).toEqual({ mine: [{ id: 'my-work', label: 'My Work' }], management: [], projectTabs: [], change: [], operationCurrent: [], operationPrevious: [], closed: [] });
+  });
+
+  it('NM-7 groups by kind', () => {
+    const projects = { c: proj('c', []), o: { ...proj('o', []), name: 'AF Operation 2027', kind: 'operation', year: 2027 } };
+    const now = new Date(2027, 2, 1);
+    const m = navModel({ tier: 'owner', projects, activeIds: ['c', 'o'], now });
+    expect(m.change[0].id).toBe('c');
+    expect(m.operationCurrent[0].id).toBe('o');
+    expect(m.operationPrevious).toEqual([]);
+    const v = navModel({ tier: 'owner', impersonating: true, projects, activeIds: ['c', 'o'], now });
+    expect([v.change, v.operationCurrent, v.operationPrevious]).toEqual([[], [], []]);
   });
 
   it('NM-6 page titles for pages without a project', () => {

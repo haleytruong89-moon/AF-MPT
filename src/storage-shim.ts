@@ -594,9 +594,12 @@ window.storage = {
         wsMetaCache = baseMeta;
         const projectIds: string[] = [];
         const names: Record<string, string> = {};
+        // S13: closed projects are listed but not loaded at start (App loads them on demand).
+        const closedIds: string[] = [];
         for (const { id, data: dd } of await listProjectDocs(user.uid)) {
           projectIds.push(id);
           if (typeof dd.name === 'string') names[id] = dd.name;
+          if (dd.lifecycle === 'closed') closedIds.push(id);
         }
         // currentProjectId is per-user (not workspace-shared) — stored in
         // localStorage so user A's project switch doesn't affect user B.
@@ -620,6 +623,7 @@ window.storage = {
             ...metaRest,
             projectIds,
             names,
+            closedIds,
             currentProjectId: validCurrent,
           }),
           shared: true,
@@ -712,11 +716,13 @@ window.storage = {
         const {
           projectIds: _pids,
           names: _names,
+          closedIds: _closedIds,
           currentProjectId: incomingCurrent,
           ...rest
         } = incoming;
         void _pids;
         void _names;
+        void _closedIds;
         if (typeof incomingCurrent === 'string' && incomingCurrent) {
           try {
             localStorage.setItem(LS_PREFIX + currentProjectKey(user.uid), incomingCurrent);

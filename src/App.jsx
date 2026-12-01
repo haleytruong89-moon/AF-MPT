@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, useContext } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useContext } from 'react';
 import {
   Plus, Edit2, Trash2, X, Upload, Download, ChevronRight, ChevronDown,
   Save, Map as MapIcon, Calendar, FileSpreadsheet,
@@ -58,7 +58,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
-import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel } from './workStructure.js';
+import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
@@ -8662,12 +8662,12 @@ function myWorkTimeAgo(ts) {
   return fmtDateShort(ts);
 }
 
-function MyWorkSection({ icon, title, count, subtitle, defaultOpen = false, headerRight, children }) {
+function MyWorkSection({ icon, title, count, subtitle, defaultOpen = false, headerRight, children, onOpen = null }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div style={{ background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>
       <div
-        onClick={() => setOpen(!open)}
+        onClick={() => { if (!open && onOpen) onOpen(); setOpen(!open); }}
         style={{
           padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10,
           cursor: 'pointer', userSelect: 'none',
@@ -11608,7 +11608,7 @@ function ByProjectView({
 
 // Audit 25/11 wave 4 (HOD Q6, MB-14, MB-15): my own record — what I closed, on time or late,
 // and my credit by year with per-task rows. Only my rows; nobody else's points are shown.
-function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick }) {
+function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onOpen = null, loadingClosed = false }) {
   const me = useContext(MeContext);
   const [period, setPeriod] = useState('thisMonth');
   const thisYear = new Date().getFullYear();
@@ -11662,10 +11662,11 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick }) {
   const totalProjected = r1(credit.reduce((s, c) => s + c.projected, 0));
   const totalEarned = r1(credit.reduce((s, c) => s + c.earned, 0));
   return (
-    <MyWorkSection icon={<TrendingUp size={15} />} title="My record" count={closed.rows.length} defaultOpen={false}>
+    <MyWorkSection icon={<TrendingUp size={15} />} title="My record" count={closed.rows.length} defaultOpen={false} onOpen={onOpen}>
       <div style={{ fontSize: 11, color: TOK.muted, marginBottom: 10 }}>
         Your record is visible to you and the Owner. Managers of a task also see its credit split, and your managers see your on-time / late counts.
       </div>
+      {loadingClosed ? <div style={{ fontSize: 12, color: TOK.muted }}>Loading closed projects…</div> : (<>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
         <span style={{ fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={14} />Closed by me</span>
@@ -11744,6 +11745,7 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick }) {
           </table>
         </div>
       ))}
+      </>)}
     </MyWorkSection>
   );
 }
@@ -11755,6 +11757,7 @@ function MyWorkView({
   onApproveDeadline, onRejectDeadline,
   onMarkSeen, showToast,
   onNavigateRaid, dialogs = null,
+  allProjects = null, onRecordOpen = null, loadingClosed = false,
 }) {
   // P3-16: the App passes null handlers while "View as" is on; a write attempt toasts.
   const readOnlyWrite = () => { if (showToast) showToast(READ_ONLY_MESSAGE); return 'read-only'; };
@@ -12493,13 +12496,13 @@ function MyWorkView({
       )}
 
       {/* Audit 25/11 wave 4 (HOD Q6): my own record, both modes. */}
-      <MyRecordSection projects={projects} isMe={recordIsMe} dirIndex={dirIndex} showToast={showToast} onTaskClick={onTaskClick} />
+      <MyRecordSection projects={allProjects || projects} onOpen={onRecordOpen} loadingClosed={loadingClosed} isMe={recordIsMe} dirIndex={dirIndex} showToast={showToast} onTaskClick={onTaskClick} />
     </div>
   );
 }
 
 const EMPTY_CREDIT_REPORT = { totalCp: 0, perPic: new Map(), perProject: new Map() };
-function CreditReportView({ projects, isOwner, showToast, dialogs, author, authUid = null, dirEntries = [] }) {
+function CreditReportView({ projects, isOwner, showToast, dialogs, author, authUid = null, dirEntries = [], ensureAllLoaded = null }) {
   // ─── ALL hooks declared BEFORE any return (Rules of Hooks) ───
   const dirIndex = useContext(DirectoryIndexContext);
   const thisYear = vnYear(new Date().toISOString());
@@ -12547,8 +12550,11 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
 
   const closeCreditYear = async (y) => {
     if (!isOwner || yearBusy) return;
-    const live = computeWorkspaceCredits(projects, y, dirIndex);
-    const pc = yearPrecheck(projects, y, live.perProject);
+    // S13: the year is frozen from every project, closed ones included.
+    const all = ensureAllLoaded ? await ensureAllLoaded() : projects;
+    if (!all) { showToast(`Couldn't close ${y}: some projects couldn't be loaded. Try again.`); return; }
+    const live = computeWorkspaceCredits(all, y, dirIndex);
+    const pc = yearPrecheck(all, y, live.perProject);
     const list = (items, fmt) => items.slice(0, 8).map((x) => '  • ' + fmt(x)).join('\n') + (items.length > 8 ? `\n  … and ${items.length - 8} more` : '');
     const parts = [];
     if (pc.submitted.length) parts.push(`Waiting for approval (${pc.submitted.length}) — they will count in the year they are approved:\n` + list(pc.submitted, (x) => `${x.taskName} (${x.projectName})`));
@@ -13179,6 +13185,8 @@ export default function App() {
   const currentIdRef = useRef(currentId);
   currentIdRef.current = currentId;
   const [view, setView] = useState(null); // resolved by effect once meta+author load (v30)
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [activityLogFor, setActivityLogFor] = useState(null);
   const [showReplacePerson, setShowReplacePerson] = useState(false); // W3-D2: null = closed, '' = all projects, pid
   const [selectedTaskId, setSelectedTaskId] = useState(null);
@@ -13261,9 +13269,16 @@ export default function App() {
       setCurrentId(m.currentProjectId);
 
       const ps = {};
-      const results = await Promise.all(m.projectIds.map((pid) => loadProject(pid)));
-      m.projectIds.forEach((pid, i) => { if (results[i]) ps[pid] = ensureProjectRaid(results[i]); });
-      setLoadFailed(loadFailures(m.projectIds, results));
+      // S13: closed projects are not loaded at start (the current one and a deep-linked one are).
+      const ids = bootIds({ projectIds: m.projectIds, closedIds: m.closedIds, currentId: m.currentProjectId });
+      try {
+        const dl = parseDeepLink(window.location.search).project;
+        if (dl && m.projectIds.includes(dl) && !ids.includes(dl)) ids.push(dl);
+      } catch { /* no deep link */ }
+      const results = await Promise.all(ids.map((pid) => loadProject(pid)));
+      ids.forEach((pid, i) => { if (results[i]) ps[pid] = ensureProjectRaid(results[i]); });
+      setLoadFailed(loadFailures(ids, results));
+      for (const pid of loadFailures(ids, results)) failedRef.current.add(pid);
       setProjects(ps);
       lastLoadAt.current = Date.now();
 
@@ -13336,7 +13351,7 @@ export default function App() {
   // Audit 25/11 wave 2 (R3): scope when a project is opened. Managers default to their program;
   // everyone gets back the choice they made last time for that project ('' = all).
   const scopeFor = useCallback((pid) => {
-    const p = projects?.[pid];
+    const p = projects?.[pid] || projectsRef.current[pid];
     const remembered = readScope(pid);
     if (tier === 'manager') return initialScope({ project: p, uid: authUser?.uid || null, remembered });
     return remembered ? validScope(p, remembered) : null;
@@ -13365,8 +13380,75 @@ export default function App() {
   // (lastSeenMyWorkAt is set) to avoid scary backlog badges on new members.
   // G4: closed projects leave the daily screens (My Work, Portfolio, All-projects Gantt) but stay in reports.
   const activeProjects = useMemo(() => Object.fromEntries(Object.entries(projects || {}).filter(([, p]) => !isClosedProject(p))), [projects]);
-  const activeIds = useMemo(() => (meta?.projectIds || []).filter((id) => projects?.[id] && !isClosedProject(projects[id])), [meta, projects]);
-  const closedIds = useMemo(() => (meta?.projectIds || []).filter((id) => isClosedProject(projects?.[id])), [meta, projects]);
+  // S13: a closed project may not be loaded; meta.closedIds (from the project list) says it is closed.
+  // A loaded project's own state wins (closed or reopened in this session).
+  const isClosedId = useCallback((id) => (projects?.[id] ? isClosedProject(projects[id]) : (meta?.closedIds || []).includes(id)), [meta, projects]);
+  const activeIds = useMemo(() => (meta?.projectIds || []).filter((id) => projects?.[id] && !isClosedId(id)), [meta, projects, isClosedId]);
+  const closedIds = useMemo(() => (meta?.projectIds || []).filter((id) => isClosedId(id)), [meta, isClosedId]);
+
+  // S13: load projects not loaded at start. Only ids still missing are added (a project loaded or
+  // edited meanwhile keeps its in-memory copy); projectsRef is updated at once so callers can read it.
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
+  const [loadingClosed, setLoadingClosed] = useState(false);
+  const allLoadRef = useRef(null);
+  // Ids whose load failed: background loads (view effect, focus reload) skip them; explicit actions
+  // (Retry, opening the project, year close, backup, restore...) try again.
+  const failedRef = useRef(new Set());
+  const ensureLoaded = useCallback(async (ids, { skipFailed = false } = {}) => {
+    const want = ids || [];
+    const already = want.filter((pid) => projectsRef.current[pid]);
+    const missing = want.filter((pid) => !projectsRef.current[pid] && !(skipFailed && failedRef.current.has(pid)));
+    // A project in meta when the load started but gone when it lands (deleted, access removed) is not re-added.
+    const startIds = new Set(metaRef.current?.projectIds || []);
+    const results = missing.length ? await Promise.all(missing.map((pid) => loadProject(pid).catch(() => null))) : [];
+    const nowIds = new Set(metaRef.current?.projectIds || []);
+    const add = {};
+    missing.forEach((pid, i) => {
+      if (!results[i] || projectsRef.current[pid]) return;
+      if (startIds.has(pid) && !nowIds.has(pid)) return;
+      add[pid] = ensureProjectRaid(results[i]);
+    });
+    if (Object.keys(add).length) {
+      projectsRef.current = { ...projectsRef.current, ...add };
+      setProjects((prev) => {
+        const next = { ...prev };
+        for (const [pid, p] of Object.entries(add)) if (!next[pid]) next[pid] = p;
+        return next;
+      });
+    }
+    const failed = missing.filter((_, i) => !results[i]);
+    const ok = new Set([...already, ...missing.filter((_, i) => results[i])]);
+    for (const pid of ok) failedRef.current.delete(pid);
+    for (const pid of failed) failedRef.current.add(pid);
+    if (ok.size || failed.length) setLoadFailed((prev) => [...new Set([...prev.filter((pid) => !ok.has(pid)), ...failed])]);
+    return failed.length === 0;
+  }, []);
+  /**
+   * Loads every project in meta.projectIds (one run at a time: a call made while one runs waits for it,
+   * then loads what is still missing). Resolves to the full projects map, or null if one is missing.
+   * showLoading: the screens show "Loading closed projects…" meanwhile; only set when ids are pending.
+   */
+  const ensureAllLoaded = useCallback(async ({ skipFailed = false, showLoading = false } = {}) => {
+    while (allLoadRef.current) await allLoadRef.current;
+    const pending = (metaRef.current?.projectIds || []).filter((pid) => !projectsRef.current[pid] && !(skipFailed && failedRef.current.has(pid)));
+    if (pending.length) {
+      if (showLoading) setLoadingClosed(true);
+      const p = ensureLoaded(pending).finally(() => { allLoadRef.current = null; if (showLoading) setLoadingClosed(false); });
+      allLoadRef.current = p;
+      await p;
+    }
+    return (metaRef.current?.projectIds || []).every((pid) => projectsRef.current[pid]) ? projectsRef.current : null;
+  }, [ensureLoaded]);
+  // Layout effect: the loading text replaces the numbers before the first paint of the view.
+  // Keyed on the id list (not the meta object) so unrelated meta changes do not re-run it.
+  const projectIdsKey = (meta?.projectIds || []).join('|');
+  useLayoutEffect(() => {
+    if (projectIdsKey && isOwner && needsAllProjects(view)) ensureAllLoaded({ skipFailed: true, showLoading: true });
+  }, [view, projectIdsKey, isOwner, ensureAllLoaded]);
+  const holdAll = loadingClosed && needsAllProjects(view);
+  const openActivityLog = (pid) => { ensureAllLoaded({ showLoading: true }); setActivityLogFor(pid); };
+  const openMyRecord = () => ensureAllLoaded({ showLoading: true });
   const myWorkBadge = useMemo(() => {
     if (!author) return 0;
     const w = computeMyWork(author, activeProjects, isOwner, userPrefs?.lastSeenMyWorkAt, dirIndex, verifiedEmail, authUser?.uid || null);
@@ -13581,12 +13663,16 @@ export default function App() {
         const boot = await loadMetaStrict(window.storage);
         if (boot.status !== 'ok' || !Array.isArray(boot.meta?.projectIds)) return;
         const ids = boot.meta.projectIds;
-        const reads = await Promise.all(ids.map((pid) => peekProject(pid)));
+        // S13: refresh only projects already loaded; closed ones not opened stay unloaded.
+        // M5: loaded closed projects are re-read only when one is open or the view needs every project.
+        const loadedIds = ids.filter((pid) => projectsRef.current[pid]
+          && (!isClosedProject(projectsRef.current[pid]) || pid === currentIdRef.current || needsAllProjects(viewRef.current)));
+        const reads = await Promise.all(loadedIds.map((pid) => peekProject(pid)));
         // Synchronous: a project with a queued / held save, or a write that started while
         // the read was in flight (commit() false), keeps its local copy and the shim state
         // its edits are based on. Failed reads keep the old copy too.
         const fresh = {};
-        ids.forEach((pid, i) => {
+        loadedIds.forEach((pid, i) => {
           const r = reads[i];
           if (!r || savePending.has(pid) || closeBusy.current[pid]) return;
           let parsed;
@@ -13601,7 +13687,11 @@ export default function App() {
           }
           return next;
         });
-        setMeta((prev) => (prev ? { ...prev, projectIds: ids } : prev));
+        setMeta((prev) => (prev ? { ...prev, projectIds: ids, closedIds: boot.meta.closedIds || [], names: boot.meta.names || prev.names } : prev));
+        // S13: a project shared with me or reopened since the last load is loaded now (not closed ones).
+        const closedNow = new Set(boot.meta.closedIds || []);
+        const newOpen = ids.filter((pid) => !projectsRef.current[pid] && !closedNow.has(pid));
+        if (newOpen.length) await ensureLoaded(newOpen, { skipFailed: true });
       } catch (e) {
         console.warn('[focus reload] failed', e);
       } finally {
@@ -13615,7 +13705,7 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, []);
+  }, [ensureLoaded]); // stable (useCallback with no deps): the listeners are added once
   // W5: activity writes bump the same pending counter and report failures under their own saveState key.
   const activityTrack = useMemo(() => ({
     start: () => bumpPending(1),
@@ -14565,15 +14655,28 @@ export default function App() {
     setSelectedTaskId(null);
   };
 
+  const switchSeq = useRef(0);
+  /** Resolves true when it switched, false when ignored (stale click) or the project could not be loaded. */
   const switchProject = async (id) => {
-    if (!id || !meta) return;
+    if (!id || !meta) return false;
+    const seq = ++switchSeq.current;
+    // S13: a closed project is loaded when it is opened (before the scope is worked out).
+    if (id !== '__all__' && !projectsRef.current[id]) {
+      await ensureLoaded([id]);
+      if (seq !== switchSeq.current) return false; // a later click won: ignore this one
+      if (!projectsRef.current[id]) {
+        showToast(`Couldn't load ${metaRef.current?.names?.[id] || 'this project'}. Try again.`);
+        return false;
+      }
+    }
     setCurrentId(id);
     setSelectedTaskId(null);
     setScopeProgramId(scopeFor(id)); // audit 25/11 wave 2 (R3): remembered choice, else my program
     setActivity([]);
     setActivityLoadedId(null);
     rememberCurrentProject(id);
-    setMeta({ ...meta, currentProjectId: id });
+    setMeta((prev) => (prev ? { ...prev, currentProjectId: id } : prev));
+    return true;
   };
 
   // C1: load the activity log only when a view that shows it is open.
@@ -14591,14 +14694,8 @@ export default function App() {
     return () => { cancelled = true; };
   }, [view, currentId, activityLoadedId]);
 
-  const retryFailedLoads = async () => {
-    const ids = loadFailed;
-    const results = await Promise.all(ids.map((pid) => loadProject(pid)));
-    const got = {};
-    ids.forEach((pid, i) => { if (results[i]) got[pid] = ensureProjectRaid(results[i]); });
-    if (Object.keys(got).length) setProjects((prev) => ({ ...prev, ...got }));
-    setLoadFailed(loadFailures(ids, results));
-  };
+  // M3: adds only projects still missing (a copy loaded and edited meanwhile is kept); loaded ids leave the banner.
+  const retryFailedLoads = () => ensureLoaded(loadFailed);
 
   const changeOwnership = async (action, newOwner) => {
     if (transferLocked(meta)) { showToast(TRANSFER_LOCKED_MESSAGE); return false; }
@@ -14663,6 +14760,9 @@ export default function App() {
 
   const createNewProject = async (name, sourceId = null) => {
     // G4: "Copy structure from": programs, work streams, weights and roles of the source; no tasks.
+    // S13: the source must be loaded (a closed project may not be).
+    if (sourceId && !projectsRef.current[sourceId]) await ensureLoaded([sourceId]);
+    if (sourceId && !projectsRef.current[sourceId]) { showToast(`Couldn't load ${meta?.names?.[sourceId] || 'the source project'}. Try again.`); return; }
     const src = sourceId ? projectsRef.current[sourceId] : null;
     const copied = src ? copyStructure(src, { idOf: (k) => uid(k), roles: src.__v2?.roles || null }) : { programs: [], roleMoves: [] };
     const p = {
@@ -14710,7 +14810,7 @@ export default function App() {
     try {
       const imported = await parseExcelFile(file, dirIndex);
       // Append (2) etc if duplicate name
-      const names = new Set(Object.values(projects).map((p) => p.name));
+      const names = new Set([...Object.values(projects).map((p) => p.name), ...Object.values(meta?.names || {})]);
       let finalName = imported.name, i = 2;
       while (names.has(finalName)) finalName = `${imported.name} (${i++})`;
       if (finalName !== imported.name) {
@@ -14794,11 +14894,13 @@ export default function App() {
     if (scopeName) showToast(`Exported ${scopeName} only (the scope chosen in this project).`);
   };
   const backupJson = async () => {
-    const everything = { meta, projects: stripSecretsFromProjects(projects), activity: {} };
+    const all = await ensureAllLoaded();
+    if (!all) { showToast("Backup not created: some projects couldn't be loaded. Try again."); return; }
+    const everything = { meta, projects: stripSecretsFromProjects(all), activity: {} };
     const unreadable = [];
     for (const pid of meta.projectIds) {
       const list = await loadActivityStrict(pid);
-      if (list === null) unreadable.push((projects[pid] && projects[pid].name) || pid);
+      if (list === null) unreadable.push((all[pid] && all[pid].name) || pid);
       else everything.activity[pid] = list;
     }
     if (unreadable.length) { await dialogs.alert({ title: "Backup not created", message: `Couldn't read the activity of: ${unreadable.join(', ')}. Check your connection and try again.` }); return; }
@@ -14810,7 +14912,9 @@ export default function App() {
     // W3-D1 (O7): read the file first, then say what will happen before any confirm.
     let data;
     try { data = JSON.parse(await file.text()); } catch { data = null; }
-    const pre = restorePreview(data, projects);
+    const live = await ensureAllLoaded();
+    if (!live) { await dialogs.alert({ title: 'Restore failed', message: "Some projects couldn't be loaded, so the restore can't check them. Try again." }); return; }
+    const pre = restorePreview(data, live);
     if (pre.invalid) { await dialogs.alert({ title: 'Restore failed', message: pre.invalid }); return; }
     const hint = restoreScriptHint(pre.v2, file.name).join('\n');
     const v2Names = pre.v2.map((p) => p.name).join(', ');
@@ -14822,13 +14926,13 @@ export default function App() {
     const ok = await dialogs.confirm({ title: 'Restore workspace?', message: `This will REPLACE the shared data (tasks, check-ins, activity) of: ${pre.v1Names.join(', ')}.${pre.v2.length ? ` Projects that use the new storage are skipped: ${v2Names}.` : ''} Continue?`, danger: true, okLabel: 'Restore' });
     if (!ok) return;
     try {
-      const { v1Ids, v2Ids } = splitRestoreByV2(data, projects);
+      const { v1Ids, v2Ids } = splitRestoreByV2(data, live);
       await saveMeta(data.meta);
       const results = [];
       for (const pid of v1Ids) {
         if (!data.projects[pid]) continue;
         // Explicit restore overrides the stale-write guard (B3) for this write only.
-        const status = await saveProject({ ...projectForRestore(data.projects[pid], projects[pid]), [FORCE_WRITE_FLAG]: true });
+        const status = await saveProject({ ...projectForRestore(data.projects[pid], live[pid]), [FORCE_WRITE_FLAG]: true });
         results.push({ name: data.projects[pid].name || pid, status });
         if (activityToRestore(status, data.activity && data.activity[pid])) await ssetShared(K.activity(pid), JSON.stringify(data.activity[pid]));
       }
@@ -14854,10 +14958,11 @@ export default function App() {
       return;
     }
     const remaining = meta.projectIds.filter((pid) => pid !== project.id);
-    const next = remaining[0];
+    const next = remaining.find((pid) => projects[pid]) || remaining[0];
+    if (next && !projects[next]) ensureLoaded([next]);
     const m2 = { ...meta, projectIds: remaining, currentProjectId: next };
     setMeta(m2); await saveMeta(m2);
-    const np = { ...projects }; delete np[project.id]; setProjects(np);
+    setProjects((prev) => { const np = { ...prev }; delete np[project.id]; return np; });
     setCurrentId(next);
     setActivity([]); setActivityLoadedId(null);
     showToast(`Deleted project "${project.name}"`);
@@ -14902,7 +15007,7 @@ export default function App() {
   const crossView = isCrossProjectView(view);
   const { programId: scopePg, wsId: scopeWs } = scopeParts(project, scope);
   const tabCounts = project ? scopedCounts(project, project.__v2?.roles || null, scope) : { actions: 0, decisions: 0 };
-  const nav = navModel({ tier, impersonating: !!impersonatingAs, projects, activeIds, closedIds, now: new Date() });
+  const nav = navModel({ tier, impersonating: !!impersonatingAs, projects, activeIds, closedIds, names: meta?.names || {}, now: new Date() });
   const goView = (id) => {
     setNavDrawer(false);
     if (id === 'briefing') { setBriefingDialogIsOwnerMode(isOwner && !impersonatingAs); setShowBriefingDialog(true); return; }
@@ -14911,7 +15016,7 @@ export default function App() {
   };
   const goProject = async (id) => {
     setNavDrawer(false);
-    if (id !== currentId) await switchProject(id);
+    if (id !== currentId && !(await switchProject(id))) return;
     setView(viewAfterProjectClick(view, readPlanView()));
   };
   const inProjectView = isProjectView(view);
@@ -15041,6 +15146,9 @@ export default function App() {
               {view === 'my-work' && (
                 <MyWorkView
                   projects={activeProjects}
+                  allProjects={projects}
+                  onRecordOpen={openMyRecord}
+                  loadingClosed={loadingClosed}
                   author={effectiveAuthor}
                   authorEmail={impersonatingAs ? null : verifiedEmail}
                   isOwner={isOwner && !impersonatingAs}
@@ -15099,7 +15207,7 @@ export default function App() {
               {project && view === 'mindmap' && <MindMapView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} roles={project.__v2?.roles || null} nameOf={meValue?.nameOf || null} onOpenRoles={(f) => setShowRoles(f)} isOwner={isOwner} uid={meValue?.uid || null} />}
               {project && view === 'outline' && <OutlineView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} scopeProgramId={scopePg} scopeWsId={scopeWs} isOwner={isOwner && !impersonatingAs} roles={project.__v2?.roles || null} me={meValue} people={rolePeople} onChangeRole={(c) => changeRole(project.id, c)} showToast={showToast} />}
               {project && view === 'gantt' && <GanttView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} />}
-              {project && view === 'dashboard' && <DashboardView project={project} activity={activity} onTaskClick={(id) => { setSelectedTaskId(id); }} scopeProgramId={scopePg} scopeWsId={scopeWs} onOpenLog={isOwner && !impersonatingAs ? (pid) => setActivityLogFor(pid) : null} showActivity={isOwner && !impersonatingAs} />}
+              {project && view === 'dashboard' && <DashboardView project={project} activity={activity} onTaskClick={(id) => { setSelectedTaskId(id); }} scopeProgramId={scopePg} scopeWsId={scopeWs} onOpenLog={isOwner && !impersonatingAs ? openActivityLog : null} showActivity={isOwner && !impersonatingAs} />}
               {project && view === 'decisions' && <DecisionsView project={project} onProjectUpdate={updateProject} teamMembers={teamMembers} author={author} dialogs={dialogs} onActivity={logActivity} initialEditId={initialDecisionEditId} isOwner={isOwner && !impersonatingAs} uid={meValue?.uid || null} scopeProgramId={scope} />}
               {project && view === 'actions' && <ActionItemsView project={project} onProjectUpdate={updateProject} teamMembers={teamMembers} author={author} dialogs={dialogs} onActivity={logActivity} showToast={showToast} initialEditId={initialActionEditId} onApplyAction={applyActionUpdate} onNavigateRaid={(projectId, programId) => { setScopeProgramId(programId || null); setView('raid'); }} scopeProgramId={scope} />}
               {isAllProjectsMode && view === 'decisions' && <AggregationView projects={projects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} initialTab="decisions" />}
@@ -15124,13 +15232,18 @@ export default function App() {
                   dialogs={dialogs}
                 />
               )}
-              {view === 'activity' && isOwner && <ActivityDashboardView projects={projects} onProjectUpdate={updateProject} isOwner={isOwner} onOpenLog={impersonatingAs ? null : (pid) => setActivityLogFor(pid)} />}
+              {holdAll && isOwner && (
+                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: TOK.muted, fontSize: 13 }}>
+                  Loading closed projects…
+                </div>
+              )}
+              {view === 'activity' && isOwner && !holdAll && <ActivityDashboardView projects={projects} onProjectUpdate={updateProject} isOwner={isOwner} onOpenLog={impersonatingAs ? null : openActivityLog} />}
               {view === 'activity' && !isOwner && (
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: TOK.muted, fontSize: 13 }}>
                   Activity view is workspace-owner only.
                 </div>
               )}
-              {view === 'portfolio' && isOwner && (
+              {view === 'portfolio' && isOwner && !holdAll && (
                 <PortfolioView projects={activeProjects}
                   onProjectClick={(pid) => { switchProject(pid); setView(readPlanView()); }}
                   onOpenItem={impersonatingAs ? null : (it) => {
@@ -15146,15 +15259,15 @@ export default function App() {
                   Portfolio view is workspace-owner only.
                 </div>
               )}
-              {view === 'credit-report' && isOwner && (
-                <CreditReportView projects={projects} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
+              {view === 'credit-report' && isOwner && !holdAll && (
+                <CreditReportView projects={projects} ensureAllLoaded={ensureAllLoaded} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
               )}
               {view === 'credit-report' && !isOwner && (
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: TOK.muted, fontSize: 13 }}>
                   Credit report is workspace-owner only.
                 </div>
               )}
-              {view === 'team-overview' && isOwner && !impersonatingAs && (
+              {view === 'team-overview' && isOwner && !impersonatingAs && !holdAll && (
                 <TeamOverviewView
                   projects={projects}
                   teamMembers={teamMembers}
@@ -15219,7 +15332,10 @@ export default function App() {
           <PopoverMenu x={helpMenu.x} y={helpMenu.y} onClose={() => setHelpMenu(null)}
             items={[{ label: 'Walkthrough', icon: <HelpCircle size={13} />, onClick: () => walkthroughRef.current?.start() }, { label: 'Glossary', icon: <BookOpen size={13} />, onClick: () => setShowGlossary(true) }]} />
         )}
-        {activityLogFor !== null && isOwner && !impersonatingAs && (
+        {activityLogFor !== null && isOwner && !impersonatingAs && loadingClosed && (
+          <Modal title="Activity log" onClose={() => setActivityLogFor(null)} width={900}><div style={{ fontSize: 12.5, color: TOK.muted, padding: 12 }}>Loading closed projects…</div></Modal>
+        )}
+        {activityLogFor !== null && isOwner && !impersonatingAs && !loadingClosed && (
           <ActivityLogModal projects={projects} projectIds={meta?.projectIds || []} initialProjectId={activityLogFor} onClose={() => setActivityLogFor(null)} />
         )}
         {showGlossary && <Modal title="Glossary" onClose={() => setShowGlossary(false)} width={560}><GlossaryList muted={TOK.muted} /></Modal>}
@@ -15240,7 +15356,7 @@ export default function App() {
               // Import (workspace Owner only)
               ...(isOwner ? [
                 { separator: true },
-                { label: 'New project…', icon: <Plus size={13} />, onClick: () => setShowNewProject(true) },
+                { label: 'New project…', icon: <Plus size={13} />, onClick: () => { ensureAllLoaded({ showLoading: true }); setShowNewProject(true); } },
                 { label: 'Import Excel…', icon: <FileUp size={13} />, onClick: () => setShowImport(true) },
                 { label: 'Restore from JSON…', icon: <Upload size={13} />, onClick: () => fileInputRef.current?.click() },
               ] : []),
@@ -15266,7 +15382,7 @@ export default function App() {
         )}
 
         {showNewProject && (
-          <NewProjectModal projects={projects} projectIds={meta?.projectIds || []} onClose={() => setShowNewProject(false)} onCreate={createNewProject} />
+          <NewProjectModal projects={projects} projectIds={meta?.projectIds || []} loading={loadingClosed} onClose={() => setShowNewProject(false)} onCreate={createNewProject} />
         )}
         {showImport && (
           <ImportModal onClose={() => setShowImport(false)} onImport={handleFileImport} />
@@ -16694,7 +16810,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
   );
 }
 
-function NewProjectModal({ projects = {}, projectIds = [], onClose, onCreate }) {
+function NewProjectModal({ projects = {}, projectIds = [], loading = false, onClose, onCreate }) {
   const [name, setName] = useState('');
   const [sourceId, setSourceId] = useState('');
   const submit = () => { if (name.trim()) onCreate(name, sourceId || null); };
@@ -16710,6 +16826,7 @@ function NewProjectModal({ projects = {}, projectIds = [], onClose, onCreate }) 
       <select value={sourceId} onChange={(e) => pickSource(e.target.value)}
         style={{ width: '100%', marginBottom: 6, padding: '6px 8px', fontFamily: FONT_STACK, fontSize: 13, border: '1px solid ' + TOK.line, borderRadius: 6, background: TOK.surface, color: TOK.ink }}>
         <option value="">Empty project</option>
+        {loading && <option value="" disabled>Loading closed projects…</option>}
         {projectIds.filter((id) => projects[id]).map((id) => <option key={id} value={id}>Copy structure from: {projects[id].name}</option>)}
       </select>
       <p style={{ margin: '0 0 12px', fontSize: 12, color: TOK.muted, lineHeight: 1.5 }}>

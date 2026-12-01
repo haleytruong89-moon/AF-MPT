@@ -3,6 +3,7 @@
 // "mine" + projects + management in the sidebar, project tabs in the project header.
 import { tabsFor, isPlanView } from './tabsByRole.js';
 import { statusOf, isOverdueTask } from './taskStatus.js';
+import { groupProjects } from './workStructure.js';
 
 export const PROJECT_TAB_IDS = ['plan', 'actions', 'decisions', 'raid', 'dashboard'];
 const MANAGEMENT_IDS = ['portfolio', 'team-overview', 'credit-report', 'activity'];
@@ -45,18 +46,24 @@ export function projectDot(project, now = new Date()) {
   return { tone: 'green', title: 'On track' };
 }
 
-export function navModel({ tier, impersonating = false, projects = {}, activeIds = [], closedIds = [], now = new Date() }) {
-  if (impersonating) return { mine: [{ id: 'my-work', label: 'My Work' }], management: [], projectTabs: [], projects: [], closed: [] };
+export function navModel({ tier, impersonating = false, projects = {}, activeIds = [], closedIds = [], names = {}, now = new Date() }) {
+  if (impersonating) return { mine: [{ id: 'my-work', label: 'My Work' }], management: [], projectTabs: [], change: [], operationCurrent: [], operationPrevious: [], closed: [] };
   const tabs = tabsFor(tier);
   const byId = new Map(tabs.map((t) => [t.id, t]));
+  const item = (id) => ({ id, name: projects[id].name || '(unknown)', pct: projectPct(projects[id]), dot: projectDot(projects[id], now) });
+  const g = groupProjects({ projects, activeIds, now });
   const pick = (ids) => ids.filter((id) => byId.has(id)).map((id) => ({ id, label: byId.get(id).label }));
   return {
     // Everyone gets the briefing here (members had it in the More menu).
     mine: [{ id: 'my-work', label: 'My Work' }, { id: 'briefing', label: 'Weekly briefing' }],
     management: pick(MANAGEMENT_IDS),
     projectTabs: pick(PROJECT_TAB_IDS),
-    projects: activeIds.filter((id) => projects[id]).map((id) => ({ id, name: projects[id].name || '(unknown)', pct: projectPct(projects[id]), dot: projectDot(projects[id], now) })),
-    closed: closedIds.filter((id) => projects[id]).map((id) => ({ id, name: projects[id].name || '(unknown)' })),
+    change: g.change.map(item),
+    operationCurrent: g.operationCurrent.map(item),
+    operationPrevious: g.operationPrevious.map(item),
+    // S13: closed projects may not be loaded yet; their name comes from meta.names. Loaded name wins.
+    // closedIds come from meta.projectIds, so every id is listed (no name -> '(unnamed)').
+    closed: closedIds.map((id) => ({ id, name: projects[id]?.name || names[id] || '(unnamed)' })),
   };
 }
 

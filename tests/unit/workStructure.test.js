@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   FUNCTIONS, FUNCTION_GROUPS, functionLabel, projectKind, creditEnabled, currentYearVN,
-  groupProjects, settingsKindPatch, isValidYear, NEEDS_ALL_VIEWS, needsAllProjects,
+  groupProjects, settingsKindPatch, isValidYear, NEEDS_ALL_VIEWS, needsAllProjects, bootIds,
 } from '../../src/workStructure.js';
 
 describe('workStructure', () => {
@@ -33,7 +33,7 @@ describe('workStructure', () => {
     expect(settingsKindPatch({ kind: 'operation', year: 2026, creditPoints: 100 })).toEqual({ kind: 'operation', year: 2026, creditPoints: 100 });
     expect(settingsKindPatch({ kind: 'change', year: 2027, creditPoints: 100 })).toEqual({ kind: 'change', year: null, creditPoints: 100 });
   });
-  it('needsAllProjects', () => { expect(needsAllProjects('credit-report')).toBe(true); expect(needsAllProjects('outline')).toBe(false); expect(NEEDS_ALL_VIEWS.length).toBe(4); });
+  it('needsAllProjects', () => { expect(needsAllProjects('credit-report')).toBe(true); expect(needsAllProjects('outline')).toBe(false); expect(needsAllProjects('portfolio')).toBe(false); expect(NEEDS_ALL_VIEWS).toEqual(['credit-report', 'activity', 'team-overview']); });
   it('function list = 18 processes + ADHOC, unique keys, groups A–F', () => {
     expect(FUNCTIONS.length).toBe(19);
     expect(new Set(FUNCTIONS.map((f) => f.key)).size).toBe(19);
@@ -59,4 +59,11 @@ describe('workStructure', () => {
     expect(r.operationPrevious).toEqual(['b', 'c', 'a']);
   });
   it('functionLabel', () => { expect(functionLabel('P-10')).toBe('P-10 Tax compliance & tax accounting'); expect(functionLabel('ADHOC')).toBe('Add-hoc'); expect(functionLabel('X')).toBe('X'); });
+  it('bootIds skips closed', () => {
+    expect(bootIds({ projectIds: ['a', 'b', 'c'], closedIds: ['b'], currentId: 'a' })).toEqual(['a', 'c']);
+  });
+  it('boot ids include the current closed project', () => {
+    expect(bootIds({ projectIds: ['a', 'b', 'c'], closedIds: ['b'], currentId: 'b' })).toEqual(['a', 'b', 'c']);
+    expect(bootIds({ projectIds: ['a'], closedIds: undefined, currentId: null })).toEqual(['a']);
+  });
 });
