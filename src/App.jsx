@@ -14651,17 +14651,26 @@ export default function App() {
     setSelectedTaskId(null);
   };
 
+  const switchSeq = useRef(0);
   const switchProject = async (id) => {
     if (!id || !meta) return;
+    const seq = ++switchSeq.current;
     // S13: a closed project is loaded when it is opened (before the scope is worked out).
-    if (id !== '__all__' && !projectsRef.current[id]) await ensureLoaded([id]);
+    if (id !== '__all__' && !projectsRef.current[id]) {
+      await ensureLoaded([id]);
+      if (seq !== switchSeq.current) return; // a later click won: ignore this one
+      if (!projectsRef.current[id]) {
+        showToast(`Couldn't load ${metaRef.current?.names?.[id] || 'this project'}. Try again.`);
+        return;
+      }
+    }
     setCurrentId(id);
     setSelectedTaskId(null);
     setScopeProgramId(scopeFor(id)); // audit 25/11 wave 2 (R3): remembered choice, else my program
     setActivity([]);
     setActivityLoadedId(null);
     rememberCurrentProject(id);
-    setMeta({ ...meta, currentProjectId: id });
+    setMeta((prev) => (prev ? { ...prev, currentProjectId: id } : prev));
   };
 
   // C1: load the activity log only when a view that shows it is open.
