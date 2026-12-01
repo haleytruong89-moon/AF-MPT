@@ -63,14 +63,15 @@ function defaultQuarter(year, now = new Date()) {
 const programText = (pg) => (pg.functionKey ? `${pg.name} (${functionLabel(pg.functionKey)})` : pg.name);
 
 // people: active directory people [{ uid, name, ambiguous }]; memberUids: the project's members (preview: PICs to add).
-export function RecurringModal({ Modal, project, people = [], memberUids = [], onSave, onGenerate, onClose, dialogs, idOf }) {
+// initialQuarter (Task 5, after a roll-forward): that quarter is chosen and its preview shown on open.
+export function RecurringModal({ Modal, project, people = [], memberUids = [], onSave, onGenerate, onClose, dialogs, idOf, initialQuarter = null }) {
   const templates = useMemo(() => (Array.isArray(project.recurring) ? project.recurring : []), [project.recurring]);
   const programs = project.programs || [];
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const year = isValidYear(project.year) ? Number(project.year) : null;
-  const [quarter, setQuarter] = useState(() => defaultQuarter(year));
-  const [previewQ, setPreviewQ] = useState(null);
+  const [quarter, setQuarter] = useState(() => (QUARTERS.includes(initialQuarter) ? initialQuarter : defaultQuarter(year)));
+  const [previewQ, setPreviewQ] = useState(() => (QUARTERS.includes(initialQuarter) ? initialQuarter : null));
 
   const nameOfUid = useMemo(() => new Map(people.map((p) => [p.uid, p.name])), [people]);
   const ambiguousUids = useMemo(() => new Set(people.filter((p) => p.ambiguous).map((p) => p.uid)), [people]);

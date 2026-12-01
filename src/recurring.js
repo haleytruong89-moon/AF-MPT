@@ -1,5 +1,6 @@
 // Recurring task templates (plan docs/superpowers/plans/2026-12-01-work-structure-part2.md, R-f / R-g / R-i).
 // Periods, due-date rules and quarter generation. Pure; dates are 'YYYY-MM-DD' computed with Date.UTC only.
+import { projectKind, isValidYear } from './workStructure.js';
 
 /**
  * @typedef {{type:'monthDay',monthsAfter:number,day:number|'last'}|{type:'workday',n:number}} DueRule
@@ -195,6 +196,19 @@ export function remapTemplates(templates, idMap, idOf) {
     out.push({ ...t, id: idOf('r'), programId: (idMap.programs && idMap.programs[t.programId]) || t.programId, workstreamId: ws });
   }
   return out;
+}
+
+/**
+ * Project fields of a roll-forward copy (Task 5): an Operation source with a valid year Y gives
+ * year Y+1, a credit pool of 0 and its templates remapped to the new ids (`recurring` omitted when
+ * none). An Operation source without a valid year gives the kind only (the Owner sets the year in
+ * Project settings). A change project (or no kind) gives {}.
+ */
+export function rollForwardPatch(source, { idMap, idOf }) {
+  if (!source || projectKind(source) !== 'operation') return {};
+  if (!isValidYear(source.year)) return { kind: 'operation' };
+  const recurring = remapTemplates(Array.isArray(source.recurring) ? source.recurring : [], idMap, () => idOf('rt'));
+  return { kind: 'operation', year: Number(source.year) + 1, creditPoints: 0, ...(recurring.length ? { recurring } : {}) };
 }
 
 /** English ordinal: 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 23rd. */
