@@ -98,11 +98,10 @@ export function validateTemplate(t) {
 function candidatePeriods(frequency, year) {
   const out = [];
   if (frequency === 'monthly') {
-    out.push(`${year - 1}-12`);
-    for (let m = 1; m <= 12; m++) out.push(`${year}-${pad(m)}`);
+    // monthsAfter can be up to 12, so a period of last year can still fall due this year.
+    for (const y of [year - 1, year]) for (let m = 1; m <= 12; m++) out.push(`${y}-${pad(m)}`);
   } else if (frequency === 'quarterly') {
-    out.push(`${year - 1}-Q4`);
-    for (let q = 1; q <= 4; q++) out.push(`${year}-Q${q}`);
+    for (const y of [year - 1, year]) for (let q = 1; q <= 4; q++) out.push(`${y}-Q${q}`);
   } else {
     out.push(String(year - 1), String(year));
   }

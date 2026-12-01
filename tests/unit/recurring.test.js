@@ -138,3 +138,10 @@ describe('remapTemplates', () => {
     expect(out[0].id).not.toBe('r1');
   });
 });
+
+describe('long monthsAfter reaches last year', () => {
+  it('monthly 3 months after: Q1 2027 includes Oct-Dec 2026', () => {
+    const t = { id: 'r', name: 'X', programId: 'p', workstreamId: 'w', picUid: null, frequency: 'monthly', due: { type: 'monthDay', monthsAfter: 3, day: 'last' }, startOffsetDays: 7, estHours: null, active: true };
+    expect(periodsDueInQuarter(t, 2027, 'Q1').map((p) => p.period)).toEqual(['2026-10', '2026-11', '2026-12']);
+  });
+});
