@@ -14,6 +14,7 @@ import {
   deleteDoc,
   onSnapshot,
   serverTimestamp,
+  deleteField,
   arrayUnion,
   arrayRemove,
   type DocumentReference,
@@ -103,6 +104,8 @@ export interface DirectoryEntry {
   aliases: string[];
   department: string;
   status: 'active' | 'deactivated';
+  /** R-o: hours per month override (members only; null = default 140). */
+  capacityHours: number | null;
 }
 
 const toDirectoryEntry = (
@@ -117,6 +120,10 @@ const toDirectoryEntry = (
   aliases: Array.isArray(data.aliases) ? (data.aliases as unknown[]).map(String) : [],
   department: String(data.department || ''),
   status: data.status === 'deactivated' ? 'deactivated' : 'active',
+  capacityHours:
+    typeof data.capacityHours === 'number' && Number.isInteger(data.capacityHours) && data.capacityHours >= 1 && data.capacityHours <= 300
+      ? data.capacityHours
+      : null,
 });
 
 export function useWorkspaceDirectory(
@@ -223,11 +230,15 @@ export async function upsertInvite(
 
 export async function updateDirectoryEntry(
   path: string,
-  fields: { displayName?: string; department?: string; aliases?: string[] },
+  fields: { displayName?: string; department?: string; aliases?: string[]; capacityHours?: number | null },
   ownerEmail: string
 ): Promise<void> {
+  // R-o: capacityHours lives on members/{uid} only — invites are whitelisted on claim.
+  const { capacityHours, ...rest } = fields;
+  const isMember = path.split('/').includes('members');
   await updateDoc(doc(db, path), {
-    ...fields,
+    ...rest,
+    ...(isMember && capacityHours !== undefined ? { capacityHours: capacityHours === null ? deleteField() : capacityHours } : {}),
     updatedAt: serverTimestamp(),
     updatedBy: ownerEmail.toLowerCase(),
   });

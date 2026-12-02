@@ -16,7 +16,7 @@ export function buildDirectoryIndex(entries) {
     const email = String(e?.email || '').trim().toLowerCase();
     if (!email || seen.has(email)) continue;
     seen.add(email);
-    people.push({ id: email, email, name: e.displayName, active: e.status !== 'deactivated' });
+    people.push({ id: email, email, name: e.displayName, active: e.status !== 'deactivated', capacityHours: e.capacityHours ?? null });
     claim(email, email);
     claim(email.split('@')[0], email);
     claim(foldName(e.displayName), email);

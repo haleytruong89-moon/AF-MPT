@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_CAPACITY_HOURS, workingDaysBetween, hoursByMonth, personHours, loadLevel, currentMonthVN } from '../../src/loadHours.js';
+import { DEFAULT_CAPACITY_HOURS, workingDaysBetween, hoursByMonth, personHours, loadLevel, currentMonthVN, normCapacity, parseCapacityInput, capacityFor, hoursLabel } from '../../src/loadHours.js';
 
 const proj = (tasks, actionItems = []) => ({ id: 'p1', programs: [{ id: 'pg', workstreams: [{ id: 'ws', tasks }] }], actionItems });
 
@@ -79,5 +79,34 @@ describe('currentMonthVN', () => {
   it('uses UTC+7', () => {
     expect(currentMonthVN(new Date('2027-01-31T17:30:00Z'))).toBe('2027-02');
     expect(currentMonthVN(new Date('2027-01-31T16:30:00Z'))).toBe('2027-01');
+  });
+});
+
+describe('capacity helpers', () => {
+  it('normCapacity keeps integers 1..300 only', () => {
+    expect(normCapacity(120)).toBe(120);
+    expect(normCapacity(0)).toBeNull();
+    expect(normCapacity(301)).toBeNull();
+    expect(normCapacity(12.5)).toBeNull();
+    expect(normCapacity('120')).toBeNull();
+    expect(normCapacity(undefined)).toBeNull();
+  });
+  it('parseCapacityInput: empty = default, else integer 1..300', () => {
+    expect(parseCapacityInput('')).toEqual({ value: null, error: null });
+    expect(parseCapacityInput(' 120 ')).toEqual({ value: 120, error: null });
+    expect(parseCapacityInput('0').error).toBeTruthy();
+    expect(parseCapacityInput('301').error).toBeTruthy();
+    expect(parseCapacityInput('7.5').error).toBeTruthy();
+    expect(parseCapacityInput('abc').error).toBeTruthy();
+  });
+  it('capacityFor reads the directory index, default otherwise', () => {
+    const index = { people: [{ id: 'a@x.com', capacityHours: 100 }, { id: 'b@x.com', capacityHours: null }] };
+    expect(capacityFor(index, 'a@x.com')).toBe(100);
+    expect(capacityFor(index, 'b@x.com')).toBe(140);
+    expect(capacityFor(index, 'n:someone')).toBe(140);
+    expect(capacityFor(null, 'a@x.com')).toBe(140);
+  });
+  it('hoursLabel', () => {
+    expect(hoursLabel(33.96, 140)).toBe('34 / 140 h this month');
   });
 });

@@ -37,6 +37,7 @@ import { krCreditFor, krTotal } from './keyResults.js';
 import { PERIODS, periodRange, closedByMe, creditYears, myCreditByYear, toTsv } from './myRecord.js';
 import { scopeAppliesTo, isCrossProjectView, validScope, scopedProject, actionInScope, decisionInScope, scopedCounts, initialScope, scopeParts, scopeOptions, managesIn } from './scope.js';
 import { personWorkload } from './workload.js';
+import { DEFAULT_CAPACITY_HOURS, personHours, currentMonthVN, loadLevel, capacityFor, hoursLabel } from './loadHours.js';
 import { recentlyApprovedSent, pendingDeadlineSent, lastDeadlineResolution, deadlineResolutionText, rejectedDeadlineItem } from './sentItems.js';
 import { filterActivity, activityTypes } from './activityFilter.js';
 import { planActivityAppend } from './activityLog';
@@ -8294,10 +8295,18 @@ function computePortfolioMetrics(projects, options = {}) {
       totalActive: w.openTasks, overdueCount: w.overdueTasks, awaitingApproval: w.awaitingApproval, statusLevel: 'balanced',
     });
   }
+  // R-o: hours this month (VN time) vs capacity; the count-based level is the fallback
+  // for people with no hours this month.
+  const hoursByKey = personHours(projects, { keyOf: options.keyOf, month: currentMonthVN(now) });
   for (const wl of workloadByPic.values()) {
-    if (wl.totalActive >= 6 || wl.overdueCount >= 2) wl.statusLevel = 'overloaded';
-    else if (wl.totalActive >= 3) wl.statusLevel = 'stretched';
-    else wl.statusLevel = 'balanced';
+    let countLevel = 'balanced';
+    if (wl.totalActive >= 6 || wl.overdueCount >= 2) countLevel = 'overloaded';
+    else if (wl.totalActive >= 3) countLevel = 'stretched';
+    const h = hoursByKey.get(wl.key) || { hours: 0, noDates: 0 };
+    wl.hours = h.hours;
+    wl.noDates = h.noDates;
+    wl.capacity = options.capacityOf ? options.capacityOf(wl.key) : DEFAULT_CAPACITY_HOURS;
+    wl.statusLevel = loadLevel({ hours: wl.hours, capacity: wl.capacity, fallback: countLevel });
   }
   const workload = Array.from(workloadByPic.values()).sort((a, b) => b.totalActive - a.totalActive);
 
@@ -8510,6 +8519,8 @@ function WorkloadDistribution({ workload }) {
               </div>
               <div style={{ fontSize: 11, color: TOK.muted, minWidth: 56 }}>{wl.totalActive} open</div>
               {wl.awaitingApproval > 0 && <div style={{ fontSize: 11, color: TOK.muted }}>{wl.awaitingApproval} awaiting approval</div>}
+              {wl.hours > 0 && <div style={{ fontSize: 11, color: TOK.ink }}>{hoursLabel(wl.hours, wl.capacity)}</div>}
+              {wl.noDates > 0 && <div style={{ fontSize: 11, color: TOK.muted }}>{wl.noDates} {wl.noDates === 1 ? 'task' : 'tasks'} without dates</div>}
               <div style={{ fontSize: 10, fontWeight: 500, padding: '2px 8px', borderRadius: 999, color: sc.fg, background: sc.bg }}>
                 {wl.statusLevel}
               </div>
@@ -8623,6 +8634,7 @@ function PortfolioView({ projects, onProjectClick, onOpenItem = null }) {
   const data = useMemo(() => computePortfolioMetrics(projects, {
     keyOf: (raw) => personKey(dirIndex, raw),
     labelOf: (raw) => (dirIndex ? personLabel(dirIndex, raw) : raw),
+    capacityOf: (key) => capacityFor(dirIndex, key),
   }), [projects, dirIndex]);
   return (
     <div style={{ flex: 1, overflow: 'auto', padding: 18, background: TOK.bg, fontFamily: FONT_STACK }}>
@@ -9606,7 +9618,10 @@ function getLastActivityForMember(member, projects, dirIndex = null) {
 // (isOwner=false so deadline_approval items don't leak into member counts).
 function computeTeamOverview(projects, members, dirIndex = null) {
   const wl = personWorkload(projects, { keyOf: (raw) => personKey(dirIndex, raw) });
+  const hrs = personHours(projects, { keyOf: (raw) => personKey(dirIndex, raw), month: currentMonthVN(new Date()) });
   return (members || []).map((m) => {
+    const key = personKey(dirIndex, m.name);
+    const h = hrs.get(key) || { hours: 0, noDates: 0 };
     const myWork = computeMyWork(m.name, projects, false, null, dirIndex);
     // W3-D2: owned / overdue / awaiting approval from the shared workload definition.
     const w = wl.get(personKey(dirIndex, m.name)) || { openTasks: 0, awaitingApproval: 0, overdueTasks: 0, overdueActions: 0 };
@@ -9620,6 +9635,9 @@ function computeTeamOverview(projects, members, dirIndex = null) {
       actionItemsOpen,
       credit: myWork.credit,
       lastActivity: getLastActivityForMember(m, projects, dirIndex),
+      hours: h.hours,
+      noDates: h.noDates,
+      capacity: capacityFor(dirIndex, key),
     };
   });
 }
@@ -9627,7 +9645,7 @@ function computeTeamOverview(projects, members, dirIndex = null) {
 // v30 Phase 3 — One row per team member showing workload metrics and
 // last activity. "(you)" badge on self; View-as button hidden for self.
 function MemberOverviewRow({ data, onViewAs, currentAuthor }) {
-  const { member, tasksOwned, tasksOverdue, awaitingApproval = 0, tasksContributing, actionItemsOpen, credit, lastActivity } = data;
+  const { member, tasksOwned, tasksOverdue, awaitingApproval = 0, tasksContributing, actionItemsOpen, credit, lastActivity, hours = 0, noDates = 0, capacity = DEFAULT_CAPACITY_HOURS } = data;
   const isSelf = member.name === currentAuthor;
   const empty = tasksOwned === 0 && awaitingApproval === 0 && actionItemsOpen === 0 && tasksContributing === 0 && credit.projected === 0;
   return (
@@ -9654,6 +9672,8 @@ function MemberOverviewRow({ data, onViewAs, currentAuthor }) {
             {tasksOverdue > 0 && <span style={{ color: TOK.overdueFg, fontWeight: 500 }}>⚠ {tasksOverdue} overdue</span>}
             <span>🤝 {tasksContributing} contributing</span>
             <span>✅ {actionItemsOpen} actions</span>
+            {hours > 0 && <span>⏱ {hoursLabel(hours, capacity)}</span>}
+            {noDates > 0 && <span style={{ color: TOK.muted }}>{noDates} {noDates === 1 ? 'task' : 'tasks'} without dates</span>}
           </div>
           {credit.projected > 0 && (
             <div style={{ fontSize: 12, color: TOK.muted }}>

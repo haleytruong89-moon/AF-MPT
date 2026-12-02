@@ -96,3 +96,28 @@ export function loadLevel({ hours, capacity, fallback = 'balanced' } = {}) {
   if (h >= 0.8 * cap) return 'stretched';
   return 'balanced';
 }
+
+/** A stored capacity override: integer 1..300, else null (use the default). */
+export function normCapacity(v) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 300 ? v : null;
+}
+
+/** People directory input -> { value: number|null, error: string|null }; '' = default. */
+export function parseCapacityInput(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return { value: null, error: null };
+  const n = Number(s);
+  if (!Number.isInteger(n) || n < 1 || n > 300) return { value: null, error: 'Capacity must be a whole number of hours between 1 and 300 (empty = 140).' };
+  return { value: n, error: null };
+}
+
+/** Capacity for a person key (directory id = email) from buildDirectoryIndex; default when unset. */
+export function capacityFor(index, key) {
+  const p = index && Array.isArray(index.people) ? index.people.find((x) => x.id === key) : null;
+  return normCapacity(p && p.capacityHours) ?? DEFAULT_CAPACITY_HOURS;
+}
+
+/** '34 / 140 h this month' */
+export function hoursLabel(hours, capacity) {
+  return `${Math.round((Number(hours) || 0) * 10) / 10} / ${capacity} h this month`;
+}
