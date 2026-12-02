@@ -211,6 +211,17 @@ export function rollForwardPatch(source, { idMap, idOf }) {
   return { kind: 'operation', year: Number(source.year) + 1, creditPoints: 0, ...(recurring.length ? { recurring } : {}) };
 }
 
+/**
+ * Review M4: templates a roll-forward does not carry over because their work stream was not copied
+ * (e.g. a work stream of the Add-hoc program). 0 when rollForwardPatch copies no templates at all
+ * (change project, or no valid year).
+ */
+export function droppedTemplateCount(source, idMap) {
+  if (!source || projectKind(source) !== 'operation' || !isValidYear(source.year)) return 0;
+  const ws = (idMap && idMap.workstreams) || {};
+  return (Array.isArray(source.recurring) ? source.recurring : []).filter((t) => !ws[t.workstreamId]).length;
+}
+
 /** English ordinal: 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 23rd. */
 export function ordinal(n) {
   const v = n % 100;

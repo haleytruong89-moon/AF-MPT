@@ -65,7 +65,7 @@ describe('adhocReview', () => {
 
   it('counts tasks, hours (non-Dropped), on time, late, open per case', () => {
     expect(r.cases.map((c) => c.wsId)).toEqual(['w1', 'w2', 'w3']);
-    expect(r.cases[0]).toMatchObject({ tasks: 3, hours: 6.5, onTime: 2, late: 0, open: 1 });
+    expect(r.cases[0]).toMatchObject({ tasks: 3, hours: 6.5, onTime: 2, late: 0, open: 1, overdue: 0, pending: 0 });
     expect(r.cases[1]).toMatchObject({ tasks: 1, hours: 4, onTime: 0, late: 1, open: 0, adhoc: null });
     expect(r.cases[2]).toMatchObject({ tasks: 0, hours: 0 });
   });
@@ -93,10 +93,13 @@ describe('case UI helpers', () => {
   });
   it('caseChip / caseActivityText / labelOf', () => {
     expect(caseChip(null)).toBe('Case details missing');
-    expect(caseChip({ requestType: 'nope' })).toBe('Case details missing');
+    expect(caseChip({ requestType: 'nope' })).toBe('nope'); // retired code: shown raw (review M3)
+    expect(caseChip({ source: 'bod' })).toBe('Case details missing');
     expect(caseChip(full)).toBe('Data / report request');
     expect(caseActivityText('C1', full)).toBe('Case "C1": Data / report request from HR');
     expect(labelOf(REQUEST_TYPES, undefined)).toBe('Unspecified');
+    expect(labelOf(REQUEST_TYPES, 'unspecified')).toBe('Unspecified');
+    expect(labelOf(REQUEST_TYPES, 'old_code')).toBe('old_code');
   });
   it('setCase changes only adhoc of that work stream; null when gone', () => {
     const next = setCase(op, 'pa', 'w2', full);
@@ -137,5 +140,31 @@ describe('canSeeAdhocReview (R-p)', () => {
     expect(canSeeAdhocReview({ ...base, kind: 'change' }, { isOwner: true })).toBe(false);
     expect(canSeeAdhocReview({ ...base, programs: [base.programs[1]] }, { isOwner: true })).toBe(false);
     expect(canSeeAdhocReview(null, { isOwner: true })).toBe(false);
+  });
+});
+
+describe('adhocReview open / overdue / pending (review M2)', () => {
+  const project = {
+    programs: [{
+      id: 'ah', functionKey: 'ADHOC',
+      workstreams: [{
+        id: 'w1', name: 'C',
+        tasks: [
+          { status: 'Planned', end: '2027-02-28' }, // overdue
+          { status: 'InProgress', end: '2027-03-01' }, // due today: not overdue
+          { status: 'Planned', end: null }, // no end: open, not overdue
+          { status: 'Submitted', end: '2027-01-01' }, // awaiting approval: not open, not rated
+          { status: 'Dropped', end: '2027-01-01' },
+        ],
+      }],
+    }],
+  };
+  it('counts open = Planned / InProgress, overdue among them, Submitted as pending', () => {
+    const r = adhocReview(project, { now: new Date(2027, 2, 1, 10, 0) });
+    expect(r.cases[0]).toMatchObject({ tasks: 4, open: 3, overdue: 1, pending: 1, onTime: 0, late: 0 });
+  });
+  it('now decides what is overdue', () => {
+    expect(adhocReview(project, { now: new Date(2027, 2, 2) }).cases[0].overdue).toBe(2);
+    expect(adhocReview(project, { now: new Date(2027, 1, 1) }).cases[0].overdue).toBe(0);
   });
 });

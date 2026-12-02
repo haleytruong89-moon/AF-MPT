@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   FREQUENCIES, periodEnd, periodLabel, addWorkingDays, dueDate, validateTemplate,
   periodsDueInQuarter, generateQuarter, remapTemplates, describeRule, diffTemplates, appendGenerated, generationInputs,
-  recurringTaskId, nothingToCreateText, previewChecks, rollForwardPatch,
+  recurringTaskId, nothingToCreateText, previewChecks, rollForwardPatch, droppedTemplateCount,
 } from '../../src/recurring.js';
 
 const md = (monthsAfter, day) => ({ type: 'monthDay', monthsAfter, day });
@@ -299,5 +299,20 @@ describe('rollForwardPatch', () => {
   it('operation without a valid year: kind only', () => {
     expect(rollForwardPatch({ kind: 'operation', recurring: [tpl()] }, { idMap, idOf: ids })).toEqual({ kind: 'operation' });
     expect(rollForwardPatch({ kind: 'operation', year: 'abc' }, { idMap, idOf: ids })).toEqual({ kind: 'operation' });
+  });
+});
+
+describe('droppedTemplateCount (review M4)', () => {
+  const idMap = { programs: { p1: 'P1n' }, workstreams: { w1: 'W1n' } };
+  it('counts templates whose work stream was not copied', () => {
+    const src = { kind: 'operation', year: 2026, recurring: [tpl(), tpl({ id: 'r2', workstreamId: 'w9' }), tpl({ id: 'r3', workstreamId: 'w8' })] };
+    expect(droppedTemplateCount(src, idMap)).toBe(2);
+    expect(droppedTemplateCount({ ...src, recurring: [tpl()] }, idMap)).toBe(0);
+    expect(droppedTemplateCount({ kind: 'operation', year: 2026 }, idMap)).toBe(0);
+  });
+  it('0 when no templates are rolled forward at all', () => {
+    expect(droppedTemplateCount({ kind: 'change', year: 2026, recurring: [tpl({ workstreamId: 'w9' })] }, idMap)).toBe(0);
+    expect(droppedTemplateCount({ kind: 'operation', recurring: [tpl({ workstreamId: 'w9' })] }, idMap)).toBe(0);
+    expect(droppedTemplateCount(null, idMap)).toBe(0);
   });
 });

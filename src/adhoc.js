@@ -72,11 +72,14 @@ const dayOf = (v) => {
 /**
  * Review of the add-hoc cases of a project. On time / late use the Coaching rule (CO-1):
  * a Completed task is on time when handed in (taskHandInDate) by its end date; no hand-in
- * date = not rated (counted in neither).
+ * date = not rated (counted in neither). Like Coaching, a Submitted task is not rated until it
+ * is decided: it counts as `pending` (awaiting approval). `open` = Planned / InProgress;
+ * `overdue` = the open ones whose end date is before today (`now`, local day).
  * @param {{programs?: any[]}} project
  * @param {{now?: Date}} [opts]
  */
-export function adhocReview(project, opts = {}) { // eslint-disable-line @typescript-eslint/no-unused-vars
+export function adhocReview(project, opts = {}) {
+  const today = dayOf(opts.now || new Date());
   const out = { cases: [], byType: {}, byRequester: {}, byCause: {}, byProcess: {}, planNextYear: [] };
   const bump = (bucket, code, hours) => {
     const b = bucket[code] || (bucket[code] = { cases: 0, hours: 0 });
@@ -91,15 +94,22 @@ export function adhocReview(project, opts = {}) { // eslint-disable-line @typesc
       let onTime = 0;
       let late = 0;
       let open = 0;
+      let overdue = 0;
+      let pending = 0;
       for (const t of tasks) {
         if (t.status === 'Completed') {
           const handIn = dayOf(taskHandInDate(t));
           const end = dayOf(t.end);
           if (handIn && end) { if (handIn <= end) onTime++; else late++; }
-        } else open++;
+        } else if (t.status === 'Submitted') pending++;
+        else {
+          open++;
+          const end = dayOf(t.end);
+          if (end && today && end < today) overdue++;
+        }
       }
       const a = ws.adhoc || null;
-      out.cases.push({ wsId: ws.id, name: ws.name, adhoc: a, tasks: tasks.length, hours, onTime, late, open });
+      out.cases.push({ wsId: ws.id, name: ws.name, adhoc: a, tasks: tasks.length, hours, onTime, late, open, overdue, pending });
       bump(out.byType, a?.requestType || UNSPECIFIED, hours);
       bump(out.byRequester, a?.requesterDept || UNSPECIFIED, hours);
       bump(out.byCause, a?.cause || UNSPECIFIED, hours);
@@ -112,9 +122,10 @@ export function adhocReview(project, opts = {}) { // eslint-disable-line @typesc
 
 // ── UI helpers (Task 2) ──
 
-/** Label of a code in one of the lists; unknown / missing -> 'Unspecified'. */
+/** Label of a code in one of the lists; missing -> 'Unspecified'; unknown (retired) code -> the code itself. */
 export function labelOf(list, code) {
-  return list.find((x) => x.code === code)?.label || 'Unspecified';
+  if (code == null || code === '' || code === UNSPECIFIED) return 'Unspecified';
+  return list.find((x) => x.code === code)?.label || String(code);
 }
 
 /** The work streams of this program are add-hoc cases: an ADHOC program of an Operation project. */
@@ -125,7 +136,7 @@ export function isAdhocCaseProgram(project, programId) {
 
 /** Header chip text of a case. */
 export function caseChip(adhoc) {
-  return adhoc && has(REQUEST_TYPES, adhoc.requestType) ? labelOf(REQUEST_TYPES, adhoc.requestType) : 'Case details missing';
+  return adhoc && adhoc.requestType ? labelOf(REQUEST_TYPES, adhoc.requestType) : 'Case details missing';
 }
 
 /** Activity line of a case save. */
@@ -161,13 +172,13 @@ export const processLabel = (key) => {
 
 /** Case list rows for the Excel export (header first). */
 export function caseListRows(review) {
-  const head = ['Case', 'Request type', 'Requesting dept', 'Source', 'Cause', 'Process', 'Plan next year', 'Tasks', 'Est. hours', 'On time', 'Late', 'Open', 'Note'];
+  const head = ['Case', 'Request type', 'Requesting dept', 'Source', 'Cause', 'Process', 'Plan next year', 'Tasks', 'Est. hours', 'On time', 'Late', 'Open', 'Overdue', 'Awaiting approval', 'Note'];
   const rows = arr(review?.cases).map((c) => {
     const a = c.adhoc || {};
     return [
       c.name || '', labelOf(REQUEST_TYPES, a.requestType), labelOf(REQUESTER_DEPTS, a.requesterDept), labelOf(REQUEST_SOURCES, a.source),
       labelOf(CAUSES, a.cause), processLabel(a.processKey), a.planNextYear ? 'Yes' : 'No',
-      c.tasks, c.hours, c.onTime, c.late, c.open, a.note || '',
+      c.tasks, c.hours, c.onTime, c.late, c.open, c.overdue || 0, c.pending || 0, a.note || '',
     ];
   });
   return [head, ...rows];

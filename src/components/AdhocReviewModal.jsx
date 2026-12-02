@@ -39,8 +39,8 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
   const review = useMemo(() => adhocReview(project, { now: new Date() }), [project]);
   const year = isValidYear(project.year) ? Number(project.year) : null;
   const totals = useMemo(() => {
-    const t = { cases: review.cases.length, hours: 0, onTime: 0, late: 0, open: 0 };
-    for (const c of review.cases) { t.hours += c.hours; t.onTime += c.onTime; t.late += c.late; t.open += c.open; }
+    const t = { cases: review.cases.length, hours: 0, onTime: 0, late: 0, open: 0, overdue: 0, pending: 0 };
+    for (const c of review.cases) { t.hours += c.hours; t.onTime += c.onTime; t.late += c.late; t.open += c.open; t.overdue += c.overdue; t.pending += c.pending; }
     const rated = t.onTime + t.late;
     return { ...t, onTimePct: rated ? Math.round((t.onTime / rated) * 100) : null };
   }, [review]);
@@ -65,7 +65,7 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
     <Modal title={`Add-hoc review${year ? ` — ${year}` : ''}`} onClose={onClose} width={980}>
       <div style={{ fontFamily: FONT_STACK, color: TOK.ink }}>
         <div style={{ fontSize: 12.5, color: TOK.muted, marginBottom: 10 }}>
-          Each work stream of the Add-hoc program is one case. Hours = estimated hours of tasks not dropped. On time / late = completed tasks handed in by / after their end date.
+          Each work stream of the Add-hoc program is one case. Hours = estimated hours of tasks not dropped. On time / late = completed tasks handed in by / after their end date. Open = Planned / In progress (overdue = past the end date); tasks awaiting approval are not rated until decided.
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {stat('Cases', totals.cases)}
@@ -73,6 +73,8 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
           {stat('On time', totals.onTimePct == null ? '—' : `${totals.onTimePct}%`)}
           {stat('Late tasks', totals.late)}
           {stat('Open tasks', totals.open)}
+          {stat('Overdue', totals.overdue)}
+          {stat('Awaiting approval', totals.pending)}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 14 }}>
@@ -87,16 +89,17 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
           <button type="button" style={btn} disabled={!review.cases.length} onClick={exportCases}>Export Excel</button>
         </div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 640 }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 760 }}>
             <thead>
               <tr>
                 <th style={th}>Case</th><th style={th}>Request type</th><th style={th}>Requesting dept</th>
                 <th style={{ ...th, textAlign: 'right' }}>Hours</th><th style={{ ...th, textAlign: 'right' }}>On time</th>
                 <th style={{ ...th, textAlign: 'right' }}>Late</th><th style={{ ...th, textAlign: 'right' }}>Open</th>
+                <th style={{ ...th, textAlign: 'right' }}>Overdue</th><th style={{ ...th, textAlign: 'right' }}>Awaiting approval</th>
               </tr>
             </thead>
             <tbody>
-              {review.cases.length === 0 && <tr><td style={{ ...td, color: TOK.muted }} colSpan={7}>No cases yet.</td></tr>}
+              {review.cases.length === 0 && <tr><td style={{ ...td, color: TOK.muted }} colSpan={9}>No cases yet.</td></tr>}
               {review.cases.map((c) => (
                 <tr key={c.wsId}>
                   <td style={td}>{c.name}{c.adhoc?.planNextYear && <span style={{ marginLeft: 6, fontSize: 11, color: TOK.programFg }}>· plan next year</span>}</td>
@@ -106,6 +109,8 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
                   <td style={num}>{c.onTime}</td>
                   <td style={{ ...num, color: c.late ? TOK.danger : TOK.ink }}>{c.late}</td>
                   <td style={num}>{c.open}</td>
+                  <td style={{ ...num, color: c.overdue ? TOK.danger : TOK.ink }}>{c.overdue}</td>
+                  <td style={num}>{c.pending}</td>
                 </tr>
               ))}
             </tbody>

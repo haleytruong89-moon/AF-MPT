@@ -4,7 +4,9 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { asUser, seedDoc, resetData, cleanup } from './helpers.js';
 
 // W8 add-hoc cases (part 3, R-k): the Sub-PM (leadUid) of a work stream may change only
-// `adhoc` (+ version / updatedBy stamps) on that work stream. Owner / PM keep their rights.
+// `adhoc` (+ version / updatedBy stamps) on that work stream, only in the ADHOC program
+// (programMeta functionKey), only when adhoc changes, with a bounded value (review I1).
+// Owner / PM keep their rights.
 
 const OWNER = { uid: 'u_owner', email: 'hattt4@smartosc.com' };
 const PM = { uid: 'u_pm', email: 'pm@smartosc.com' }; // PM of prg1
@@ -16,13 +18,14 @@ const WS = 'workspaces/main';
 const P1 = `${WS}/projects/p1`;
 const programMeta = {
   prg1: { name: 'Add-hoc', order: 0, pmUid: PM.uid, deputyUid: null, start: null, end: null, functionKey: 'ADHOC' },
+  prg2: { name: 'Treasury', order: 1, pmUid: PM.uid, deputyUid: null, start: null, end: null, functionKey: 'P-07' },
 };
 const IN_PROJECT = [PM, LEAD1, LEAD2, ASSIGNEE];
 const project = () => ({
   name: 'P', memberIds: IN_PROJECT.map((u) => u.uid), roles: {}, programs: [], programMeta,
   memberUids: IN_PROJECT.map((u) => u.uid), visibility: 'restricted', schemaVersion: 2,
 });
-const ws = (leadUid) => ({ workspaceId: 'main', projectId: 'p1', programId: 'prg1', name: 'Case', order: 0, leadUid, start: null, end: null, version: 1, updatedBy: OWNER.uid });
+const ws = (leadUid, programId = 'prg1') => ({ workspaceId: 'main', projectId: 'p1', programId, name: 'Case', order: 0, leadUid, start: null, end: null, version: 1, updatedBy: OWNER.uid });
 const member = (email) => ({ email, displayName: email, aliases: [], department: 'AF', status: 'active', updatedAt: '2027-01-01T00:00:00Z', updatedBy: OWNER.email });
 const adhoc = { source: 'department', requesterDept: 'HR', requestType: 'data_report', processKey: null, cause: 'unforeseen', planNextYear: false, note: '' };
 
@@ -37,6 +40,7 @@ describe('W8 add-hoc case rules', () => {
     await seedDoc(P1, project());
     await seedDoc(`${P1}/workstreams/w1`, ws(LEAD1.uid));
     await seedDoc(`${P1}/workstreams/w2`, ws(LEAD2.uid));
+    await seedDoc(`${P1}/workstreams/w3`, ws(LEAD1.uid, 'prg2')); // non-ADHOC program, same Sub-PM
   });
   afterAll(cleanup);
 
@@ -60,5 +64,39 @@ describe('W8 add-hoc case rules', () => {
 
   it('W8-5 Assignee (no role) cannot update adhoc', async () => {
     await assertFails(up(ASSIGNEE, `${P1}/workstreams/w1`, { adhoc }));
+  });
+
+  it('W8-6 Sub-PM of a work stream in a non-ADHOC program cannot set adhoc', async () => {
+    await assertFails(up(LEAD1, `${P1}/workstreams/w3`, { adhoc }));
+  });
+
+  it('W8-7 Sub-PM stamps-only update (adhoc unchanged) is denied', async () => {
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, {}));
+  });
+
+  it('W8-8 note over 2000 characters, or an unknown key, is denied; null clears', async () => {
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, { adhoc: { ...adhoc, note: 'x'.repeat(2001) } }));
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, { adhoc: { ...adhoc, extra: 1 } }));
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, { adhoc: 'free text' }));
+    await assertSucceeds(up(LEAD1, `${P1}/workstreams/w1`, { adhoc: { ...adhoc, note: 'x'.repeat(2000) } }));
+  });
+
+  it('W8-9 deactivated Sub-PM is denied', async () => {
+    await seedDoc(`${WS}/members/${LEAD1.uid}`, { ...member(LEAD1.email), status: 'inactive' });
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, { adhoc }));
+  });
+
+  it('W8-10 Sub-PM removed from a restricted project is denied', async () => {
+    await seedDoc(P1, { ...project(), memberUids: [PM.uid, LEAD2.uid, ASSIGNEE.uid], memberIds: [PM.uid, LEAD2.uid, ASSIGNEE.uid] });
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, { adhoc }));
+  });
+
+  it('W8-11 v1 project (schemaVersion 1) is denied', async () => {
+    await seedDoc(P1, { ...project(), schemaVersion: 1 });
+    await assertFails(up(LEAD1, `${P1}/workstreams/w1`, { adhoc }));
+  });
+
+  it('W8-12 Owner updates adhoc', async () => {
+    await assertSucceeds(up(OWNER, `${P1}/workstreams/w1`, { adhoc }));
   });
 });

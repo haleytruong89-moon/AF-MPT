@@ -66,7 +66,7 @@ import { RecurringModal } from './components/RecurringModal';
 import { AdhocCaseModal } from './components/AdhocCaseModal';
 import { AdhocReviewModal } from './components/AdhocReviewModal';
 import { isAdhocCaseProgram, caseChip, caseActivityText, setCase, adhocReview, canSeeAdhocReview } from './adhoc.js';
-import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch } from './recurring.js';
+import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch, droppedTemplateCount } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
 import { taskUrl, parseDeepLink } from './deepLink';
 import { RolePicker } from './components/RolePicker';
@@ -6396,7 +6396,7 @@ function saveAdhocCase({ getLatestProject, projectId, onProjectUpdate, onActivit
   return true;
 }
 
-function MindMapView({ project, onTaskClick, selectedTaskId, scopeProgramId, scopeWsId = null, onProjectUpdate, getLatestProject, onActivity, dialogs, roles = null, nameOf = null, onOpenRoles, isOwner = false, uid = null }) {
+function MindMapView({ project, onTaskClick, selectedTaskId, scopeProgramId, scopeWsId = null, onProjectUpdate, getLatestProject, onActivity, dialogs, roles = null, nameOf = null, onOpenRoles, isOwner = false, uid = null, readOnly = false, showToast = null }) {
   // Wave 1 U6 (v2): menu items the rules would refuse are hidden. v1 / Owner: all.
   const capsFor = (programId, wsId) => uiCaps({ isOwner, isV2: !!project.__v2, roles, uid, programId, wsId, adhocCase: isAdhocCaseProgram(project, programId) });
   const [caseFor, setCaseFor] = useState(null); // Part 3: { pgId, wsId, wsName, initial }
@@ -6647,7 +6647,7 @@ function MindMapView({ project, onTaskClick, selectedTaskId, scopeProgramId, sco
         { label: (node.isCollapsed ? 'Expand' : 'Collapse'), icon: node.isCollapsed ? <ChevronDown size={13} /> : <ChevronRight size={13} />, onClick: () => toggle(node.id) },
         ...(roles && onOpenRoles && pg ? [{ label: 'Roles (Sub-PM)…', icon: <Users size={13} />, onClick: () => onOpenRoles({ programId: pg.id, wsId: ws.id }) }] : []),
         { separator: true },
-        c.caseEdit && pg && { label: 'Case details…', icon: <ClipboardList size={13} />, onClick: () => setCaseFor({ pgId: pg.id, wsId: ws.id, wsName: ws.name, initial: ws.adhoc || null }) },
+        c.caseEdit && pg && !readOnly && { label: 'Case details…', icon: <ClipboardList size={13} />, onClick: () => setCaseFor({ pgId: pg.id, wsId: ws.id, wsName: ws.name, initial: ws.adhoc || null }) },
         c.wsEdit && { label: 'Rename work stream', icon: <Edit2 size={13} />, onClick: () => actRename('workstream', pg, ws) },
         c.wsDelete && { label: 'Delete work stream', icon: <Trash2 size={13} />, danger: true, onClick: () => actDelete('workstream', pg, ws) },
       ]);
@@ -6706,7 +6706,11 @@ function MindMapView({ project, onTaskClick, selectedTaskId, scopeProgramId, sco
         )}
         {caseFor && (
           <AdhocCaseModal Modal={Modal} wsName={caseFor.wsName} initial={caseFor.initial} onClose={() => setCaseFor(null)}
-            onSave={(a) => { saveAdhocCase({ getLatestProject, projectId: project.id, onProjectUpdate, onActivity }, caseFor.pgId, caseFor.wsId, a); setCaseFor(null); }} />
+            onSave={(a) => {
+              const ok = saveAdhocCase({ getLatestProject, projectId: project.id, onProjectUpdate, onActivity }, caseFor.pgId, caseFor.wsId, a);
+              if (!ok && showToast) showToast('This work stream no longer exists.');
+              setCaseFor(null);
+            }} />
         )}
         <div style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', fontSize: 11, color: TOK.muted, background: TOK.surface, border: '1px solid ' + TOK.line, padding: '4px 10px', borderRadius: 999 }}>
           Click node to expand · Click ⋯ to add/rename/delete · Scroll to zoom · Drag to pan
@@ -14915,14 +14919,20 @@ export default function App() {
       : roleFails ? `Created “${p.name}”; ${roleFails} role(s) not copied: set them in Roles….` : `Created project “${p.name}”`);
     // Task 5: offer Q1 of the new year; it opens the preview (nothing is written until Create there).
     const made = projectsRef.current[p.id];
-    // Part 3 R-p: also list the source's add-hoc cases flagged "plan next year".
+    // Part 3 R-p: also list the source's add-hoc cases flagged "plan next year", and (review M4)
+    // the templates not copied because their work stream was not copied.
     const flagged = src && projectKind(src) === 'operation' ? adhocReview(src).planNextYear : [];
-    const flaggedText = flagged.length ? `Cases flagged 'plan next year': ${flagged.map((c) => c.name).join(', ')}.` : '';
+    const dropped = src ? droppedTemplateCount(src, copied.idMap) : 0;
+    const notes = [
+      flagged.length ? `Cases flagged 'plan next year': ${flagged.map((c) => c.name).join(', ')}.` : '',
+      dropped ? `${dropped} recurring template${dropped === 1 ? ' was' : 's were'} not copied because ${dropped === 1 ? 'its' : 'their'} work stream was not copied.` : '',
+    ].filter(Boolean).join(' ');
     if (created.status === 'ok' && Array.isArray(made?.recurring) && made.recurring.length && isValidYear(made.year)) {
-      const ok = await dialogs.confirm({ title: 'Create Q1 tasks?', message: `Create Q1 ${made.year} tasks from the recurring templates now? You can also do it later from ⋯ → Recurring tasks…${flaggedText ? ` ${flaggedText}` : ''}`, okLabel: 'Preview in Recurring tasks' });
+      const ok = await dialogs.confirm({ title: 'Create Q1 tasks?', message: `Create Q1 ${made.year} tasks from the recurring templates now? You can also do it later from ⋯ → Recurring tasks…${notes ? ` ${notes}` : ''}`, okLabel: 'Preview in Recurring tasks' });
       if (ok && currentIdRef.current === p.id) setShowRecurring({ quarter: 'Q1' });
-    } else if (created.status === 'ok' && flaggedText) {
-      await dialogs.alert({ title: 'Plan next year', message: flaggedText });
+    } else if (notes) {
+      // Review M5: shown also when some roles were not copied (the project exists).
+      await dialogs.alert({ title: 'Before you plan next year', message: notes });
     }
   };
 
@@ -15326,7 +15336,7 @@ export default function App() {
                   {isOwner && !impersonatingAs && <Btn size="sm" variant="ghost" onClick={() => reopenProject(project.id)}>Reopen</Btn>}
                 </div>
               )}
-              {project && view === 'mindmap' && <MindMapView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} roles={project.__v2?.roles || null} nameOf={meValue?.nameOf || null} onOpenRoles={(f) => setShowRoles(f)} isOwner={isOwner} uid={meValue?.uid || null} />}
+              {project && view === 'mindmap' && <MindMapView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} roles={project.__v2?.roles || null} nameOf={meValue?.nameOf || null} onOpenRoles={(f) => setShowRoles(f)} isOwner={isOwner} uid={meValue?.uid || null} readOnly={!!impersonatingAs} showToast={showToast} />}
               {project && view === 'outline' && <OutlineView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} onProjectUpdate={updateProject} getLatestProject={getLatestProject} onActivity={logActivity} dialogs={dialogs} scopeProgramId={scopePg} scopeWsId={scopeWs} isOwner={isOwner && !impersonatingAs} roles={project.__v2?.roles || null} me={meValue} people={rolePeople} onChangeRole={(c) => changeRole(project.id, c)} showToast={showToast} />}
               {project && view === 'gantt' && <GanttView project={project} selectedTaskId={selectedTaskId} onTaskClick={setSelectedTaskId} scopeProgramId={scopePg} scopeWsId={scopeWs} />}
               {project && view === 'dashboard' && <DashboardView project={project} activity={activity} onTaskClick={(id) => { setSelectedTaskId(id); }} scopeProgramId={scopePg} scopeWsId={scopeWs} onOpenLog={isOwner && !impersonatingAs ? openActivityLog : null} showActivity={isOwner && !impersonatingAs} />}
