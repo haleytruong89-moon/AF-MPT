@@ -39,7 +39,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 1. ~~Merge + deploy F → G → H → I, publish rules F, G~~ (xong 02/12).
 2. HOD chạy: smoke test wave 3 (`docs/testing/2026-11-17-wave3-smoke-test.md`), checklist phần 1, 2, 3–5 (`docs/testing/2026-11-30-…`, `2026-12-01-…`, `2026-12-02-…`).
 3. HOD proofread glossary (EN + VI).
-4. HOD xác nhận các lựa chọn tạm: danh sách phòng / loại yêu cầu Add-hoc; mọi member xem được KR (bảng chia chỉ Owner); công suất 140 h/tháng; giờ task quá hạn tính vào tháng hiện tại.
+4. HOD xác nhận các lựa chọn tạm: danh sách phòng / loại yêu cầu Add-hoc; mọi member xem được KR (bảng chia chỉ Owner); ~~công suất 140 h/tháng~~ → 150 h (HOD 02/12); giờ task quá hạn tính vào tháng hiện tại.
 5. Xuất JSON + Excel mọi project trước buổi onboard.
 
 ### Nợ kỹ thuật đang mở
