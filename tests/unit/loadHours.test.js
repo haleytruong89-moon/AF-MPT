@@ -60,7 +60,7 @@ describe('personHours', () => {
 
 describe('loadLevel', () => {
   it('uses % of capacity', () => {
-    expect(DEFAULT_CAPACITY_HOURS).toBe(140);
+    expect(DEFAULT_CAPACITY_HOURS).toBe(150);
     expect(loadLevel({ hours: 141, capacity: 140, fallback: 'balanced' })).toBe('overloaded');
     expect(loadLevel({ hours: 140, capacity: 140, fallback: 'balanced' })).toBe('stretched');
     expect(loadLevel({ hours: 112, capacity: 140, fallback: 'balanced' })).toBe('stretched');
@@ -71,7 +71,7 @@ describe('loadLevel', () => {
     expect(loadLevel({ hours: 0, capacity: 140 })).toBe('balanced');
   });
   it('uses the default capacity when capacity is missing', () => {
-    expect(loadLevel({ hours: 141, fallback: 'balanced' })).toBe('overloaded');
+    expect(loadLevel({ hours: 151, fallback: 'balanced' })).toBe('overloaded');
   });
 });
 
@@ -102,9 +102,9 @@ describe('capacity helpers', () => {
   it('capacityFor reads the directory index, default otherwise', () => {
     const index = { people: [{ id: 'a@x.com', capacityHours: 100 }, { id: 'b@x.com', capacityHours: null }] };
     expect(capacityFor(index, 'a@x.com')).toBe(100);
-    expect(capacityFor(index, 'b@x.com')).toBe(140);
-    expect(capacityFor(index, 'n:someone')).toBe(140);
-    expect(capacityFor(null, 'a@x.com')).toBe(140);
+    expect(capacityFor(index, 'b@x.com')).toBe(150);
+    expect(capacityFor(index, 'n:someone')).toBe(150);
+    expect(capacityFor(null, 'a@x.com')).toBe(150);
   });
   it('hoursLabel', () => {
     expect(hoursLabel(33.96, 140)).toBe('34 / 140 h this month');

@@ -2,12 +2,12 @@
 // An open task's estHours is spread evenly over the working days (Mon-Fri) between start and end;
 // no start -> all on the end month; weekend-only range -> all on the end month; no end -> not
 // counted ("no dates"). Dates are 'YYYY-MM-DD' computed with Date.UTC only (as in recurring.js).
-// No public holidays (Tet etc.) are taken out: working days are Mon-Fri only; the 140 h default
-// capacity already allows for holidays and leave.
+// No public holidays (Tet etc.) are taken out: working days are Mon-Fri only. Default 150 h (HOD 02/12):
+// 22 days x 8 h = 176 h, minus training, learning and communication; per-person override in People directory.
 // Controller ruling (review PR I): in personHours, an open task whose end is before the month asked
 // for is overdue and still to do, so all its hours count in that month (hoursByMonth is unchanged).
 
-export const DEFAULT_CAPACITY_HOURS = 140;
+export const DEFAULT_CAPACITY_HOURS = 150;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const OPEN = new Set(['Planned', 'InProgress']);
@@ -143,7 +143,7 @@ export function capacityFor(index, key) {
   return normCapacity(p && p.capacityHours) ?? DEFAULT_CAPACITY_HOURS;
 }
 
-/** '34 / 140 h this month' */
+/** '34 / 150 h this month' */
 export function hoursLabel(hours, capacity) {
   return `${Math.round((Number(hours) || 0) * 10) / 10} / ${capacity} h this month`;
 }
