@@ -3,7 +3,8 @@
 // comes in as a prop: no App.jsx import. onSave(adhoc) writes on the latest tree (caller).
 import { useState } from 'react';
 import { TOK, FONT_STACK } from '../theme.js';
-import { REQUEST_SOURCES, REQUESTER_DEPTS, REQUEST_TYPES, CAUSES, NOTE_MAX, validateCase, blankCase } from '../adhoc.js';
+import { REQUEST_SOURCES, CAUSES, NOTE_MAX, validateCase, blankCase } from '../adhoc.js';
+import { currentAdhocLists, optionsFor } from '../adhocLists.js';
 import { FUNCTIONS, FUNCTION_GROUPS, functionLabel } from '../workStructure.js';
 
 const field = { fontFamily: FONT_STACK, fontSize: 13, padding: '5px 8px', border: '1px solid ' + TOK.lineStrong, borderRadius: 6, background: TOK.surface, color: TOK.ink };
@@ -26,7 +27,8 @@ export function AdhocCaseModal({ Modal, wsName, initial = null, onSave, onClose 
   const [c, setC] = useState(() => ({ ...blankCase(), ...(initial || {}) }));
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setC((x) => ({ ...x, [k]: v }));
-  const error = validateCase(c);
+  const lists = currentAdhocLists();
+  const error = validateCase(c, lists);
 
   const save = async () => {
     if (error || busy) return;
@@ -42,8 +44,8 @@ export function AdhocCaseModal({ Modal, wsName, initial = null, onSave, onClose 
     <Modal title={`Case details — ${wsName}`} onClose={onClose} width={560}>
       <div style={{ fontFamily: FONT_STACK, color: TOK.ink, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-          <ListSelect label="Request type" list={REQUEST_TYPES} value={c.requestType} onChange={(v) => set('requestType', v)} />
-          <ListSelect label="Requesting department" list={REQUESTER_DEPTS} value={c.requesterDept} onChange={(v) => set('requesterDept', v)} />
+          <ListSelect label="Request type" list={optionsFor(lists.requestTypes, initial?.requestType)} value={c.requestType} onChange={(v) => set('requestType', v)} />
+          <ListSelect label="Requesting department" list={optionsFor(lists.departments, initial?.requesterDept)} value={c.requesterDept} onChange={(v) => set('requesterDept', v)} />
           <ListSelect label="Source" list={REQUEST_SOURCES} value={c.source} onChange={(v) => set('source', v)} />
           <ListSelect label="Cause" list={CAUSES} value={c.cause} onChange={(v) => set('cause', v)} />
         </div>

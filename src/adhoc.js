@@ -1,7 +1,9 @@
 // Add-hoc cases (plan docs/superpowers/plans/2026-12-02-work-structure-part3-5.md, R-j / R-k).
 // Each work stream of an ADHOC program is one case; its details live in `ws.adhoc`.
-// Lists are code constants (codes stable, labels can change). Pure.
+// Sources / causes are code constants. Departments and request types are editable by the Owner
+// (src/adhocLists.js); functions read the current lists unless a list is passed in. Codes are stable.
 import { FUNCTIONS, projectKind } from './workStructure.js';
+import { DEFAULT_ADHOC_LISTS, currentAdhocLists } from './adhocLists.js';
 import { taskHandInDate } from './coaching.js';
 
 export const REQUEST_SOURCES = [
@@ -11,19 +13,9 @@ export const REQUEST_SOURCES = [
   { code: 'internal', label: 'Internal (AF)' },
 ];
 
-export const REQUESTER_DEPTS = ['HR', 'QA', 'GA', 'LEGAL', 'IT', 'FIN', 'AF', 'BOD', 'SALES', 'DELIVERY', 'OTHER']
-  .map((code) => ({ code, label: code }));
-
-export const REQUEST_TYPES = [
-  { code: 'data_report', label: 'Data / report request' },
-  { code: 'reconciliation', label: 'Reconciliation / investigation' },
-  { code: 'tax_inquiry', label: 'Tax question / tax authority request' },
-  { code: 'audit_support', label: 'Audit / inspection support' },
-  { code: 'contract_payment', label: 'Contract or payment issue' },
-  { code: 'system_setup', label: 'System / master data setup' },
-  { code: 'policy_advice', label: 'Policy / procedure advice' },
-  { code: 'other', label: 'Other' },
-];
+// Defaults (first release); the live lists come from currentAdhocLists().
+export const REQUESTER_DEPTS = DEFAULT_ADHOC_LISTS.departments;
+export const REQUEST_TYPES = DEFAULT_ADHOC_LISTS.requestTypes;
 
 export const CAUSES = [
   { code: 'unforeseen', label: 'Unforeseen' },
@@ -45,11 +37,11 @@ const arr = (v) => (Array.isArray(v) ? v : []);
  */
 
 /** @returns {string|null} an error message, or null when the case is valid. */
-export function validateCase(c) {
+export function validateCase(c, lists = currentAdhocLists()) {
   if (!c || typeof c !== 'object') return 'Case details are missing';
   if (!has(REQUEST_SOURCES, c.source)) return 'Unknown request source';
-  if (!has(REQUESTER_DEPTS, c.requesterDept)) return 'Unknown requesting department';
-  if (!has(REQUEST_TYPES, c.requestType)) return 'Unknown request type';
+  if (!has(lists.departments, c.requesterDept)) return 'Unknown requesting department';
+  if (!has(lists.requestTypes, c.requestType)) return 'Unknown request type';
   if (!has(CAUSES, c.cause)) return 'Unknown cause';
   if (c.processKey != null && (c.processKey === 'ADHOC' || !FUNCTIONS.some((f) => f.key === c.processKey))) {
     return 'Unknown process';
@@ -135,13 +127,13 @@ export function isAdhocCaseProgram(project, programId) {
 }
 
 /** Header chip text of a case. */
-export function caseChip(adhoc) {
-  return adhoc && adhoc.requestType ? labelOf(REQUEST_TYPES, adhoc.requestType) : 'Case details missing';
+export function caseChip(adhoc, lists = currentAdhocLists()) {
+  return adhoc && adhoc.requestType ? labelOf(lists.requestTypes, adhoc.requestType) : 'Case details missing';
 }
 
 /** Activity line of a case save. */
-export function caseActivityText(wsName, adhoc) {
-  return `Case "${wsName}": ${labelOf(REQUEST_TYPES, adhoc?.requestType)} from ${labelOf(REQUESTER_DEPTS, adhoc?.requesterDept)}`;
+export function caseActivityText(wsName, adhoc, lists = currentAdhocLists()) {
+  return `Case "${wsName}": ${labelOf(lists.requestTypes, adhoc?.requestType)} from ${labelOf(lists.departments, adhoc?.requesterDept)}`;
 }
 
 /** An empty draft (the editor's starting values when the case has no details yet). */
@@ -171,12 +163,12 @@ export const processLabel = (key) => {
 };
 
 /** Case list rows for the Excel export (header first). */
-export function caseListRows(review) {
+export function caseListRows(review, lists = currentAdhocLists()) {
   const head = ['Case', 'Request type', 'Requesting dept', 'Source', 'Cause', 'Process', 'Plan next year', 'Tasks', 'Est. hours', 'On time', 'Late', 'Open', 'Overdue', 'Awaiting approval', 'Note'];
   const rows = arr(review?.cases).map((c) => {
     const a = c.adhoc || {};
     return [
-      c.name || '', labelOf(REQUEST_TYPES, a.requestType), labelOf(REQUESTER_DEPTS, a.requesterDept), labelOf(REQUEST_SOURCES, a.source),
+      c.name || '', labelOf(lists.requestTypes, a.requestType), labelOf(lists.departments, a.requesterDept), labelOf(REQUEST_SOURCES, a.source),
       labelOf(CAUSES, a.cause), processLabel(a.processKey), a.planNextYear ? 'Yes' : 'No',
       c.tasks, c.hours, c.onTime, c.late, c.open, c.overdue || 0, c.pending || 0, a.note || '',
     ];

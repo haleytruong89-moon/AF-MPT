@@ -228,6 +228,25 @@ export async function upsertInvite(
   });
 }
 
+type AdhocListItem = { code: string; label: string; active: boolean };
+/**
+ * HOD 02/12: Owner edits the Add-hoc lists. Writes only `config.adhocLists` (field path), so the
+ * rest of `config` and the workspace doc are untouched. Rules: `config` is Owner-only.
+ */
+export async function saveAdhocLists(
+  lists: { departments: AdhocListItem[]; requestTypes: AdhocListItem[] },
+  ownerEmail: string
+): Promise<{ departments: AdhocListItem[]; requestTypes: AdhocListItem[]; updatedAt: string; updatedBy: string }> {
+  const value = {
+    departments: lists.departments.map(({ code, label, active }) => ({ code, label, active })),
+    requestTypes: lists.requestTypes.map(({ code, label, active }) => ({ code, label, active })),
+    updatedAt: new Date().toISOString(),
+    updatedBy: ownerEmail.toLowerCase(),
+  };
+  await updateDoc(META_REF(), { 'config.adhocLists': value });
+  return value;
+}
+
 export async function updateDirectoryEntry(
   path: string,
   fields: { displayName?: string; department?: string; aliases?: string[]; capacityHours?: number | null },

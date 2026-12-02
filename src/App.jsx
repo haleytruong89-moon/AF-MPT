@@ -16,7 +16,7 @@ import { GlossaryList } from './components/Glossary';
 import { DirectoryModal } from './components/DirectoryModal';
 import Walkthrough from './components/Walkthrough/Walkthrough';
 import { useAuth } from './auth';
-import { useUserDirectory, useWorkspaceDirectory } from './data';
+import { useUserDirectory, useWorkspaceDirectory, saveAdhocLists } from './data';
 import { buildDirectoryIndex, canonicalPerson, pickerPeople, personKey, personLabel, findMember, meKey, isMeFor } from './directory';
 import { validateWebhookUrl, buildTestText, postToChat, WEBHOOK_PREFIX, buildActionCard, getNotifyPref, setNotifyPref, buildNewActionCard, buildCloseSubmittedCard, buildCloseRejectedCard, buildCloseReassignedCard, buildBlockerCard } from './chatNotify';
 import { transferCandidates, OWNER_WRITE_FLAG, transferLocked, TRANSFER_LOCKED_MESSAGE } from './ownership';
@@ -69,6 +69,8 @@ import { RecurringModal } from './components/RecurringModal';
 import { KeyResultsView } from './components/KeyResultsView';
 import { AdhocCaseModal } from './components/AdhocCaseModal';
 import { AdhocReviewModal } from './components/AdhocReviewModal';
+import { AdhocListsModal } from './components/AdhocListsModal';
+import { adhocListsFrom, setCurrentAdhocLists, currentAdhocLists } from './adhocLists.js';
 import { isAdhocCaseProgram, caseChip, caseActivityText, setCase, adhocReview, canSeeAdhocReview } from './adhoc.js';
 import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch, droppedTemplateCount } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
@@ -13374,6 +13376,8 @@ export default function App() {
   }, []);
   const navDocked = !navHidden && !narrow;
   const [meta, setMeta] = useState(null);
+  // HOD 02/12: Owner-edited Add-hoc lists (workspace config); set before children render.
+  useMemo(() => setCurrentAdhocLists(adhocListsFrom(meta?.config)), [meta?.config]);
   const [projects, setProjects] = useState({}); // id → project
   // Latest projects for handlers invoked after an await or a delay (B4 review fix).
   const projectsRef = useRef(projects);
@@ -13388,6 +13392,7 @@ export default function App() {
   const [activityLogFor, setActivityLogFor] = useState(null);
   const [showReplacePerson, setShowReplacePerson] = useState(false); // W3-D2: null = closed, '' = all projects, pid
   const [showAdhocReview, setShowAdhocReview] = useState(false); // Part 3 R-p
+  const [showAdhocLists, setShowAdhocLists] = useState(false); // HOD 02/12: Owner edits Add-hoc lists
   const [showRecurring, setShowRecurring] = useState(false); // Work structure part 2: recurring templates (Owner, Operation v2)
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [toast, setToast] = useState(null);
@@ -15658,6 +15663,9 @@ export default function App() {
               ...(canSeeAdhocReview(project, { isOwner, uid: authUser?.uid || null }) ? [
                 { label: 'Add-hoc review…', icon: <BarChart3 size={13} />, onClick: () => setShowAdhocReview(true) },
               ] : []),
+              ...(isOwner && !impersonatingAs && project && projectKind(project) === 'operation' ? [
+                { label: 'Add-hoc lists…', icon: <Edit2 size={13} />, onClick: () => setShowAdhocLists(true) },
+              ] : []),
               // B4: deleting a whole project is workspace-owner only.
               ...(isOwner && project ? [
                 { label: meta.projectIds.length > 1 ? 'Delete project' : 'Delete project (need 2+)', icon: <Trash2 size={13} />, danger: true, onClick: deleteCurrentProject },
@@ -15735,6 +15743,15 @@ export default function App() {
         )}
         {showAdhocReview && !impersonatingAs && canSeeAdhocReview(project, { isOwner, uid: authUser?.uid || null }) && (
           <AdhocReviewModal Modal={Modal} project={project} showToast={showToast} onClose={() => setShowAdhocReview(false)} />
+        )}
+        {showAdhocLists && isOwner && !impersonatingAs && (
+          <AdhocListsModal Modal={Modal} initial={currentAdhocLists()} onClose={() => setShowAdhocLists(false)}
+            onSave={async (lists) => {
+              const saved = await saveAdhocLists(lists, authUser?.email || '');
+              setMeta((m) => (m ? { ...m, config: { ...(m.config || {}), adhocLists: saved } } : m));
+              setShowAdhocLists(false);
+              showToast('Add-hoc lists saved');
+            }} />
         )}
         {showProjectSettings && project && (
           <ProjectSettingsModal
