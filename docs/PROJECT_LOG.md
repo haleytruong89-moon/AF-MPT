@@ -10,7 +10,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Trạng thái hiện tại (02/12/2026)
 
-- Production: `main` @ `577dfa6` (#100). Rules production: ruleset `3e9bb324…` (main @ `e3193ea`, 02/12 14:39).
+- Production: `main` @ `db70dae` (#101). Rules production: ruleset `3e9bb324…` (main @ `e3193ea`, 02/12 14:39).
 - Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
 - Kiểm tra tự động trên nhánh mới nhất (`feat/work-structure-i`): 1174 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI.
 
@@ -28,15 +28,15 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 | Phần 2 (task định kỳ, Generate quarter, Est. hours, roll-forward) | ✅ Production (#94, #95) | HOD chạy checklist phần 2 |
 | Phần 3 — vụ Add-hoc | ✅ Production (#96), rules publish 02/12 14:20 | HOD chạy checklist phần 3–5 |
 | Phần 4 — Key Results + chia credit KR | ✅ Production (#98, #100), rules 02/12 14:39 | HOD chạy checklist phần 3–5 |
-| Phần 5 — tải theo giờ / công suất | 🟡 Code xong, PR I chờ merge | Không đổi rules |
+| Phần 5 — tải theo giờ / công suất | ✅ Production (#101) | HOD chạy checklist phần 3–5 |
 | Phần 6 — portal dịch vụ, BOD nhiều workspace | ⏸ Chờ hạ tầng công ty (GitLab / data warehouse) | — |
 | Onboard cả phòng | ⏳ Chưa | Xem "Điều kiện onboard" |
 
-Ước lượng: **code cho phạm vi đã duyệt ~95%** (còn P3.2 / P3.3, C2, phần 6 — đều đã chủ động hoãn); **chạy trên production ~85%** (thiếu phần 3–5); **sẵn sàng onboard: chưa** — vướng các việc kiểm thử / chốt của HOD bên dưới, không vướng code.
+Ước lượng: **code cho phạm vi đã duyệt ~95%** (còn P3.2 / P3.3, C2, phần 6 — đều đã chủ động hoãn); **chạy trên production ~95%** (mọi code đã viết đều đã lên); **sẵn sàng onboard: chưa** — vướng các việc kiểm thử / chốt của HOD bên dưới, không vướng code.
 
 ### Điều kiện onboard cả phòng
 
-1. Merge + deploy PR I (F, G, H và rules đã xong).
+1. ~~Merge + deploy F → G → H → I, publish rules F, G~~ (xong 02/12).
 2. HOD chạy: smoke test wave 3 (`docs/testing/2026-11-17-wave3-smoke-test.md`), checklist phần 1, 2, 3–5 (`docs/testing/2026-11-30-…`, `2026-12-01-…`, `2026-12-02-…`).
 3. HOD proofread glossary (EN + VI).
 4. HOD xác nhận các lựa chọn tạm: danh sách phòng / loại yêu cầu Add-hoc; mọi member xem được KR (bảng chia chỉ Owner); công suất 140 h/tháng; giờ task quá hạn tính vào tháng hiện tại.
@@ -52,10 +52,9 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Tiếp theo
 
-1. ~~#96 merge + publish rules F~~ (02/12 14:20). PR G mở → CI xanh → HOD merge.
-2. ~~G merge + publish rules G~~ (02/12 14:39). ~~H merge~~ (#100). PR I mở → HOD merge.
-3. HOD làm các mục 2–5 ở "Điều kiện onboard" → onboard.
-4. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
+1. HOD chạy checklist phần 1, 2, 3–5 + smoke test wave 3; xác nhận lựa chọn tạm; đọc glossary → onboard.
+2. Đã xong 02/12: phần 3–5 lên production (#96, #98, #100, #101; rules F 14:20, G 14:39).
+3. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
 
 ## Câu hỏi mở chờ HOD
 
@@ -65,6 +64,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 02/12/2026: #101 (tải theo giờ) merged → **phần 3–5 xong trên production**. Còn: checklist, xác nhận lựa chọn tạm, glossary, onboard.
 - 02/12/2026: #100 (chia credit KR) merged. PR I (tải theo giờ) mở — PR cuối của phần 3–5.
 - 02/12/2026 14:39: #98 (Key Results) + #99 (biểu đồ Coaching giãn chữ, 0% khi chưa đủ dữ liệu) merged; rules G publish (ruleset `3e9bb324…`, hoàn tác về `29c50915…`). PR H mở.
 - 02/12/2026 14:20: #96 (Add-hoc) merged, rules F publish (ruleset `29c50915…`, hoàn tác về `9390d51d…`). PR G mở.
