@@ -10,6 +10,7 @@ import {
   type DirectoryEntry,
 } from '../data';
 import { parseAliases, validateNewPerson, aliasConflictFor, filterDirectory } from '../directory.js';
+import { DEFAULT_CAPACITY_HOURS, parseCapacityInput } from '../loadHours.js';
 import { TOK, FONT_STACK } from '../theme.js';
 
 const SAVE_FAILED = 'Couldn’t save the directory change. Check your connection and try again.';
@@ -58,7 +59,7 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editPath, setEditPath] = useState<string | null>(null);
-  const [form, setForm] = useState({ email: '', displayName: '', department: '', aliases: '' });
+  const [form, setForm] = useState({ email: '', displayName: '', department: '', aliases: '', capacity: '' });
   const [error, setError] = useState<string | null>(null);
 
   const rows = useMemo(
@@ -86,13 +87,13 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
   };
 
   const startAdd = () => {
-    setForm({ email: '', displayName: '', department: '', aliases: '' });
+    setForm({ email: '', displayName: '', department: '', aliases: '', capacity: '' });
     setError(null);
     setEditPath(null);
     setAdding(true);
   };
   const startEdit = (e: DirectoryEntry) => {
-    setForm({ email: e.email, displayName: e.displayName, department: e.department, aliases: e.aliases.join(', ') });
+    setForm({ email: e.email, displayName: e.displayName, department: e.department, aliases: e.aliases.join(', '), capacity: e.capacityHours != null ? String(e.capacityHours) : '' });
     setError(null);
     setAdding(false);
     setEditPath(e.path);
@@ -122,10 +123,17 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
     if (!fields.displayName) return setError('Name is required');
     const conflict = aliasConflictFor(entries, { ...entry, ...fields });
     if (conflict) return setError(`Alias "${conflict.alias}" is already used by ${conflict.other}`);
-    void run(() => updateDirectoryEntry(entry.path, fields, ownerEmail));
+    // R-o: capacity override on members/{uid} only (invites are whitelisted on claim).
+    let capacity: { capacityHours?: number | null } = {};
+    if (entry.uid) {
+      const cap = parseCapacityInput(form.capacity);
+      if (cap.error) return setError(cap.error);
+      if (cap.value !== entry.capacityHours) capacity = { capacityHours: cap.value };
+    }
+    void run(() => updateDirectoryEntry(entry.path, { ...fields, ...capacity }, ownerEmail));
   };
 
-  const formFields = (emailEditable: boolean) => (
+  const formFields = (emailEditable: boolean, withCapacity = false) => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, margin: '8px 0' }}>
       <input style={{ ...inputStyle, opacity: emailEditable ? 1 : 0.6 }} placeholder="email@smartosc.com" value={form.email}
         disabled={!emailEditable} onChange={(e) => setForm({ ...form, email: e.target.value })} />
@@ -135,6 +143,13 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
         onChange={(e) => setForm({ ...form, department: e.target.value })} />
       <input style={inputStyle} placeholder="Aliases (comma-separated)" value={form.aliases}
         onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
+      {withCapacity && (
+        <label style={{ fontSize: 11, color: TOK.muted, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          Capacity (h / month)
+          <input style={inputStyle} type="number" min={1} max={300} step={1} placeholder={`${DEFAULT_CAPACITY_HOURS} (default)`} value={form.capacity}
+            onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
+        </label>
+      )}
     </div>
   );
   const errorBox = error && (
@@ -193,14 +208,14 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
           )}
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr><th style={th}>Name</th><th style={th}>Email</th><th style={th}>Department</th><th style={th}>Aliases</th><th style={th}>Status</th><th style={th}></th></tr>
+              <tr><th style={th}>Name</th><th style={th}>Email</th><th style={th}>Department</th><th style={th}>Aliases</th><th style={th}>Capacity (h / month)</th><th style={th}>Status</th><th style={th}></th></tr>
             </thead>
             <tbody>
               {rows.map((e: DirectoryEntry) =>
                 editPath === e.path ? (
                   <tr key={e.path}>
-                    <td style={td} colSpan={6}>
-                      {formFields(false)}
+                    <td style={td} colSpan={7}>
+                      {formFields(false, !!e.uid)}
                       {errorBox}
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button style={{ ...btnStyle, background: TOK.accent, color: '#fff', borderColor: TOK.accent }} disabled={busy} onClick={() => submitEdit(e)}>Save</button>
@@ -214,6 +229,7 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
                     <td style={td}>{e.email}</td>
                     <td style={td}>{e.department}</td>
                     <td style={td}>{e.aliases.join(', ')}</td>
+                    <td style={td}>{e.uid && e.status !== 'deactivated' ? (e.capacityHours ?? <span style={{ color: TOK.muted }}>{DEFAULT_CAPACITY_HOURS} (default)</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
                     <td style={td}>{e.status === 'deactivated' ? 'Deactivated' : 'Active'}</td>
                     <td style={{ ...td, whiteSpace: 'nowrap' }}>
                       <button style={btnStyle} disabled={busy} onClick={() => startEdit(e)}><Edit2 size={11} /> Edit</button>{' '}
@@ -228,7 +244,7 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
                 )
               )}
               {rows.length === 0 && (
-                <tr><td style={{ ...td, color: TOK.muted, textAlign: 'center' }} colSpan={6}>No matching people.</td></tr>
+                <tr><td style={{ ...td, color: TOK.muted, textAlign: 'center' }} colSpan={7}>No matching people.</td></tr>
               )}
             </tbody>
           </table>
