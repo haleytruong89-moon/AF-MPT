@@ -54,7 +54,7 @@ const ICON_INLINE = { verticalAlign: '-2px', marginRight: 4, flex: 'none' };
 import { navModel, isProjectView, viewAfterProjectClick, pageTitle } from './navModel.js';
 import AppSidebar from './components/AppSidebar.jsx';
 import TopBar from './components/TopBar.jsx';
-import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, bucketColor, sampleStatus, deliverySample, computeActivityIndexWithTrend, rankCoachingPriorities } from './coaching.js';
+import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, bucketColor, sampleStatus, deliverySample, topDeliveryRates, computeActivityIndexWithTrend, rankCoachingPriorities } from './coaching.js';
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
@@ -7844,29 +7844,23 @@ function PICRow({ metrics, credits, onClick }) {
 }
 
 function ActivityChart({ picList }) {
-  if (!picList.length) return null;
-  const top = picList.filter((m) => m.delivery.weightedRate != null).sort((a, b) => (b.delivery.weightedRate || 0) - (a.delivery.weightedRate || 0)).slice(0, 8);
-  if (!top.length) return null;
-  const W = 460, rowH = 22, padL = 80, barMax = W - padL - 50;
-  const H = top.length * rowH + 16;
+  // HTML bars (an SVG with preserveAspectRatio="none" stretched the names). Same sample rule as the PIC rows.
+  const top = topDeliveryRates(picList);
+  if (!top.length) {
+    return <div style={{ fontSize: 12, color: TOK.muted }}>Not enough data yet: a rate shows once a person has at least {ACTIVITY_THRESHOLDS.minSamples} rated actions or tasks.</div>;
+  }
   return (
-    <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ display: 'block' }}>
-      {top.map((m, i) => {
-        const y = 8 + i * rowH;
-        const v = m.delivery.weightedRate || 0;
-        const w = barMax * v / 100;
-        const col = bucketColor(v, ACTIVITY_THRESHOLDS.delivery);
-        const fill = COLOR_MAP[col].fg;
-        return (
-          <g key={m.id}>
-            <text x={padL - 6} y={y + 14} textAnchor="end" fontSize={11} fontFamily={FONT_STACK} fill={TOK.ink}>{m.pic}</text>
-            <rect x={padL} y={y + 4} width={barMax} height={rowH - 8} fill={TOK.bg} rx={3} />
-            <rect x={padL} y={y + 4} width={w} height={rowH - 8} fill={fill} rx={3} />
-            <text x={padL + w + 5} y={y + 14} fontSize={11} fontFamily={FONT_STACK} fill={TOK.muted}>{v}%</text>
-          </g>
-        );
-      })}
-    </svg>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, max-content) minmax(0, 1fr) 3.5em', gap: '6px 8px', alignItems: 'center', fontFamily: FONT_STACK, fontSize: 12 }}>
+      {top.map((r) => (
+        <React.Fragment key={r.id}>
+          <span style={{ color: TOK.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.pic}</span>
+          <span style={{ height: 12, borderRadius: 3, background: TOK.bg, overflow: 'hidden' }}>
+            <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, r.rate))}%`, borderRadius: 3, background: COLOR_MAP[bucketColor(r.rate, ACTIVITY_THRESHOLDS.delivery)].fg }} />
+          </span>
+          <span style={{ color: TOK.muted, fontFamily: FONT_NUM, textAlign: 'right' }}>{r.rate}%</span>
+        </React.Fragment>
+      ))}
+    </div>
   );
 }
 
