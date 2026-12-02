@@ -33,7 +33,7 @@ describe('workStructure', () => {
     expect(settingsKindPatch({ kind: 'operation', year: 2026, creditPoints: 100 })).toEqual({ kind: 'operation', year: 2026, creditPoints: 100 });
     expect(settingsKindPatch({ kind: 'change', year: 2027, creditPoints: 100 })).toEqual({ kind: 'change', year: null, creditPoints: 100 });
   });
-  it('needsAllProjects', () => { expect(needsAllProjects('credit-report')).toBe(true); expect(needsAllProjects('outline')).toBe(false); expect(needsAllProjects('portfolio')).toBe(false); expect(NEEDS_ALL_VIEWS).toEqual(['credit-report', 'activity', 'team-overview', 'key-results']); });
+  it('needsAllProjects', () => { expect(needsAllProjects('credit-report')).toBe(true); expect(needsAllProjects('outline')).toBe(false); expect(needsAllProjects('portfolio')).toBe(false); expect(NEEDS_ALL_VIEWS).toEqual(['credit-report', 'activity', 'team-overview']); expect(needsAllProjects('key-results')).toBe(false); });
   it('function list = 18 processes + ADHOC, unique keys, groups A–F', () => {
     expect(FUNCTIONS.length).toBe(19);
     expect(new Set(FUNCTIONS.map((f) => f.key)).size).toBe(19);

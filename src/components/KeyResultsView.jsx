@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, Edit2, Lock, Plus, Unlock } from 'lucide-react';
 import { TOK, FONT_STACK, FONT_NUM } from '../theme.js';
 import { FUNCTIONS, FUNCTION_GROUPS, functionLabel, currentYearVN } from '../workStructure.js';
-import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES, checkInDateError, checkInMaxDate, suggestSplit, sharesValid, krCp } from '../keyResults.js';
+import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES, checkInDateError, checkInMaxDate, suggestSplit, sharesValid, krCp, krCpShares } from '../keyResults.js';
 import { loadKeyResults, saveKeyResult, addCheckIn, voidCheckIn, loadSplit, saveSplit } from '../keyResultsStore';
 import { buildDirectoryIndex, personKey } from '../directory';
 
@@ -204,7 +204,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
     if (busy || !canOwner) return;
     setBusy(true);
     try {
-      const all = ensureAllLoaded ? await ensureAllLoaded() : projects;
+      const all = ensureAllLoaded ? await ensureAllLoaded({ showLoading: true }) : projects;
       if (!all) { showToast?.("Couldn't suggest a split: some projects couldn't be loaded. Try again."); return; }
       const r = suggestSplit(kr, all, { uidOf });
       setSplitEdit({ krId: kr.id, shares: toEdit(r.shares), basis: r.basis, unmapped: r.unmapped, reason: r.reason });
@@ -212,12 +212,18 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
       setBusy(false);
     }
   };
+  // Review M-7: the version of the split this page loaded (null = none); saveSplit refuses a stale one.
+  const loadedVersion = (krId) => {
+    const d = splits[krId]?.data;
+    return d ? (Number.isFinite(d.version) ? d.version : 0) : null;
+  };
   const writeSplit = (kr, shares, lock) => {
+    if (splits[kr.id]?.error || !(kr.id in splits)) { showToast?.("The split couldn't be loaded. Reload."); return Promise.resolve(false); }
     const clean = Object.fromEntries(Object.entries(shares).filter(([, v]) => v > 0));
     return run(() => saveSplit(kr.id, {
       shares: clean, sharesLocked: lock,
       lockedAt: lock ? new Date().toISOString() : null, lockedBy: lock ? uid : null,
-    }), lock ? 'Split locked' : 'Split saved');
+    }, loadedVersion(kr.id)), lock ? 'Split locked' : 'Split saved');
   };
   const saveEdit = async (kr, lock) => {
     const shares = parsedShares(splitEdit?.shares);
@@ -229,7 +235,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
       const ok = await dialogs.confirm({ title: `Unlock the split of "${kr.name}"?`, message: 'The shares can be edited again. Lock them again before the credit year is closed.', okLabel: 'Unlock' });
       if (!ok) return;
     }
-    await run(() => saveSplit(kr.id, { shares: saved.shares || {}, sharesLocked: false, lockedAt: null, lockedBy: null }), 'Split unlocked');
+    await run(() => saveSplit(kr.id, { shares: saved.shares || {}, sharesLocked: false, lockedAt: null, lockedBy: null }, loadedVersion(kr.id)), 'Split unlocked');
   };
 
   const th = { textAlign: 'left', fontWeight: 600, fontSize: 11.5, color: TOK.muted, padding: '4px 8px', borderBottom: '1px solid ' + TOK.line };
@@ -326,6 +332,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
     const shares = saved?.shares || {};
     const uids = Object.keys(shares);
     const locked = saved?.sharesLocked === true;
+    const cpOf = krCpShares(kr.creditPool, shares); // review M-1: the people add up to the pool
     return (
       <div style={{ marginTop: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}>
@@ -356,7 +363,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
                 <tr key={u}>
                   <td style={td}>{nameOf(u)}</td>
                   <td style={{ ...td, fontFamily: FONT_NUM }}>{shares[u]}</td>
-                  <td style={{ ...td, fontFamily: FONT_NUM }}>{krCp(kr.creditPool, shares[u])}</td>
+                  <td style={{ ...td, fontFamily: FONT_NUM }}>{cpOf[u] ?? krCp(kr.creditPool, shares[u])}</td>
                 </tr>
               ))}
             </tbody>

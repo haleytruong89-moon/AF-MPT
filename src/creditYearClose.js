@@ -93,11 +93,27 @@ export function personDocId(personKey, uid) {
  * person doc carries krCp (number, 0 when none) and kr (list, [] when none); cp stays the
  * project credit. A uid with KR credit and no project credit gets its own doc (id = uid;
  * personKey / name from personOfUid(uid) -> { personKey, name } | null). KR credit of a uid goes
- * to one doc only. The year doc gains no key (rules creditYearDocOk).
+ * to one doc only; person keys sharing a doc id are merged into one doc (sums). The year doc gains no key (rules creditYearDocOk).
  */
 export function buildYearSnapshot({ perProject, year, uidOf = () => null, by, byUid = null, now = new Date().toISOString(), precheck = null, prevLog = [], krCredit = new Map(), personOfUid = () => null }) {
   const m = effortMatrix(perProject);
   const people = [];
+  // Review M-2: two person keys with the same uid share a doc id; merge them (one doc per id).
+  const byId = new Map();
+  const addPerson = (id, data) => {
+    const cur = byId.get(id);
+    if (!cur) { const p = { id, data }; byId.set(id, p); people.push(p); return; }
+    const d = cur.data;
+    d.cp = r2(d.cp + data.cp);
+    d.tasks += data.tasks;
+    for (const x of data.projects) {
+      const same = d.projects.find((y) => y.pid === x.pid);
+      if (same) { same.cp = r2(same.cp + x.cp); same.tasks += x.tasks; } else d.projects.push({ ...x });
+    }
+    d.rows = d.rows.concat(data.rows);
+    d.kr = d.kr.concat(data.kr);
+    d.krCp = krTotal(d.kr);
+  };
   const krUsed = new Set();
   const krOf = (uid) => {
     if (!uid || krUsed.has(uid) || !krCredit.has(uid)) return [];
@@ -124,19 +140,13 @@ export function buildYearSnapshot({ perProject, year, uidOf = () => null, by, by
     }
     if (!projects.length) continue;
     const kr = krOf(uid);
-    people.push({
-      id: personDocId(p.id, uid),
-      data: { year, personKey: p.id, uid, name: p.name, cp: r2(projects.reduce((s, x) => s + x.cp, 0)), tasks: projects.reduce((s, x) => s + x.tasks, 0), projects, rows, krCp: krTotal(kr), kr },
-    });
+    addPerson(personDocId(p.id, uid), { year, personKey: p.id, uid, name: p.name, cp: r2(projects.reduce((s, x) => s + x.cp, 0)), tasks: projects.reduce((s, x) => s + x.tasks, 0), projects, rows, krCp: krTotal(kr), kr });
   }
   for (const uid of krCredit.keys()) {
     const kr = krOf(uid);
     if (!kr.length) continue;
     const who = personOfUid(uid) || null;
-    people.push({
-      id: personDocId(null, uid),
-      data: { year, personKey: who?.personKey || uid, uid, name: who?.name || uid, cp: 0, tasks: 0, projects: [], rows: [], krCp: krTotal(kr), kr },
-    });
+    addPerson(personDocId(null, uid), { year, personKey: who?.personKey || uid, uid, name: who?.name || uid, cp: 0, tasks: 0, projects: [], rows: [], krCp: krTotal(kr), kr });
   }
   const projects = [];
   for (const pr of m.projects) {

@@ -11688,7 +11688,7 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onO
     setFrozen({ year, doc: null, loaded: false });
     loadMyYearPerson(year, snapUid)
       .then((d) => { if (live) setFrozen({ year, doc: d, loaded: true }); })
-      .catch((e) => { console.warn('[credit years] my record load failed:', e); if (live) setFrozen({ year, doc: null, loaded: true }); });
+      .catch((e) => { console.warn('[credit years] my record load failed:', e); if (live) setFrozen({ year, doc: null, loaded: true, error: true }); });
     return () => { live = false; };
   }, [frozenYear, year, snapUid]);
   const creditsOf = useMemo(() => {
@@ -11717,7 +11717,8 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onO
       .catch((e) => { console.warn('[kr credit] my record load failed:', e); if (live) setLiveKr({ year, data: null, error: true }); });
     return () => { live = false; };
   }, [ownerLiveKr, year, snapUid]);
-  const myKr = frozenYear ? (frozenReady ? myKrFromSnapshot(frozen.doc) : null)
+  // Review M-5: a failed read of my frozen record is not "no KR credit".
+  const myKr = frozenYear ? (frozenReady && !frozen.error ? myKrFromSnapshot(frozen.doc) : null)
     : ownerLiveKr ? (liveKr.year === year ? liveKr.data : null) : null;
   const r1 = (n) => Math.round(n * 10) / 10;
   const timingText = (t) => (t.kind === 'on-time' ? 'On time' : t.kind === 'late' ? `${t.lateDays} day${t.lateDays === 1 ? '' : 's'} late` : t.kind === 'dropped' ? 'Dropped' : t.kind === 'no-due' ? 'No due date' : t.kind === 'approx' ? 'Date estimated' : 'Not rated');
@@ -11824,7 +11825,9 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onO
                 {myKr.kr.map((x, i) => <div key={x.krId + ':' + i}>{x.name} · {x.cp} cp</div>)}
               </>
               : `No KR credit for you in ${year}.`)
-            : ownerLiveKr
+            : frozenYear
+              ? `Your ${year} KR credit couldn't be loaded. Reload to try again.`
+              : ownerLiveKr
               ? (liveKr.year === year && liveKr.error ? "Key results couldn't be loaded." : 'Loading KR credit…')
               : 'KR credit is shown after the year is closed'}
         </div>
@@ -12635,8 +12638,9 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
         .finally(() => { krInflight.current.delete(y); });
     }
   }, [isOwner, neededKrYears, krCache]);
-  const krLoading = neededKrYears.some((y) => !krCache[y]);
-  const krFailed = neededKrYears.some((y) => krCache[y]?.error);
+  // Review M-4: only the Owner loads KR data (View as passes isOwner false).
+  const krLoading = isOwner && neededKrYears.some((y) => !krCache[y]);
+  const krFailed = isOwner && neededKrYears.some((y) => krCache[y]?.error);
   const personOfUid = useMemo(() => {
     const m = new Map((dirEntries || []).filter((e) => e?.uid).map((e) => [e.uid, { personKey: String(e.email || e.uid).trim().toLowerCase(), name: e.displayName || e.email || e.uid }]));
     return (uid) => m.get(uid) || null;
@@ -12669,7 +12673,7 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
     let kc;
     try { kc = await loadKrCreditInputs(y); } catch (e) {
       console.warn('[kr credit] load failed:', e);
-      showToast(`Couldn't close ${y}: key results couldn't be loaded (${e?.message || e}). Try again.`);
+      showToast("Key Results couldn't be loaded (rules may not be published yet). Year close stopped.");
       return;
     }
     setKrCache((c) => ({ ...c, [y]: kc }));
@@ -12908,7 +12912,7 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
           <SummaryCard label="Total credit pool" value={`${Math.round(summary.totalProjected * 10) / 10} cp`} sub={`${summary.projectCount} project${summary.projectCount === 1 ? '' : 's'}`} />
           <SummaryCard label="Earned so far" value={`${Math.round(summary.totalEarned * 10) / 10} cp`} sub={`${Math.round(summary.overallEarnedPct * 10) / 10}% of projected`} accent={TOK.doneFg} />
           <SummaryCard label="Locked projects" value={`${summary.lockedCount} / ${summary.projectCount}`} sub={summary.lockedCount === summary.projectCount && summary.projectCount > 0 ? 'All locked' : 'Partial'} accent={summary.lockedCount === summary.projectCount && summary.projectCount > 0 ? TOK.overdueFg : TOK.muted} />
-          <SummaryCard label="Distinct PICs" value={String(picRows.length)} sub="With credit allocation" />
+          <SummaryCard label="Distinct PICs" value={String(picRows.filter((r) => report.perPic.has(r.id)).length)} sub="With credit allocation" />
         </div>
 
         {picRows.length === 0 ? (
@@ -15516,7 +15520,7 @@ export default function App() {
               {view === 'credit-report' && isOwner && !holdAll && (
                 <CreditReportView projects={projects} ensureAllLoaded={ensureAllLoaded} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
               )}
-              {view === 'key-results' && !(holdAll && isOwner) && (
+              {view === 'key-results' && (
                 <KeyResultsView isOwner={isOwner && !impersonatingAs} readOnly={!!impersonatingAs} uid={authUser?.uid || null}
                   people={recurringPeople} directory={dirEntries} showToast={showToast} dialogs={dialogs}
                   projects={isOwner && !impersonatingAs ? projects : null} ensureAllLoaded={isOwner && !impersonatingAs ? ensureAllLoaded : null} />

@@ -2,9 +2,9 @@
 // keyResults/{krId}/private/split). Rules (R-l / R-m): Owner and active members read KRs; the
 // Owner creates / edits; the KR owner only appends one check-in (byUid = self) and sets status.
 // The split is Owner only. Every write bumps `version` and stamps `updatedBy` (rules check both).
-import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { mergeKrStatus, sharesValid, voidCheckInList, MAX_CHECKINS } from './keyResults.js';
+import { mergeKrStatus, sharesValid, splitVersionCheck, voidCheckInList, MAX_CHECKINS } from './keyResults.js';
 
 const WORKSPACE = 'main';
 type Data = Record<string, unknown>;
@@ -15,7 +15,7 @@ export type KR = {
   direction: 'up' | 'down'; checkIns: CheckIn[]; status: KRStatus; functionKeys: string[]; workstreamIds: string[];
   creditPool: number; outcome: null | 'met' | 'not_met'; archived: boolean; version?: number;
 };
-export type KRSplit = { shares: Record<string, number>; sharesLocked: boolean; lockedAt: string | null; lockedBy: string | null };
+export type KRSplit = { shares: Record<string, number>; sharesLocked: boolean; lockedAt: string | null; lockedBy: string | null; version?: number };
 
 // Fields the Owner writes from a KR (rules: keys().hasOnly(...)).
 const KR_FIELDS = ['id', 'year', 'name', 'ownerUid', 'unit', 'baseline', 'target', 'direction', 'status',
@@ -127,18 +127,29 @@ export async function loadSplit(krId: string): Promise<KRSplit | null> {
   return d.exists() ? (d.data() as KRSplit) : null;
 }
 
-/** Owner: write the split of a KR. Locking needs valid shares (numbers ≥ 0, sum 100). */
-export async function saveSplit(krId: string, split: KRSplit): Promise<void> {
+/**
+ * Owner: write the split of a KR. Locking needs valid shares (numbers ≥ 0, sum 100).
+ * expectVersion (review M-7) = the version of the split the editor loaded (null = none loaded;
+ * a loaded split without version = 0). Transaction: refused when the server copy differs.
+ */
+export async function saveSplit(krId: string, split: KRSplit, expectVersion: number | null): Promise<void> {
   const uid = myUid();
   const locked = split.sharesLocked === true;
   if (locked && !sharesValid(split.shares)) throw new Error('Shares must add up to 100% before the split is locked.');
-  await setDoc(splitRef(krId), {
-    shares: split.shares ?? {},
-    sharesLocked: locked,
-    lockedAt: split.lockedAt ?? null,
-    lockedBy: split.lockedBy ?? null,
-    updatedBy: uid,
-    updatedAt: serverTimestamp(),
+  await runTransaction(db, async (tx) => {
+    const ref = splitRef(krId);
+    const cur = await tx.get(ref);
+    const chk = splitVersionCheck(cur.exists() ? cur.data() : null, expectVersion);
+    if (!chk.ok) throw new Error('The split changed in another tab. Reload.');
+    tx.set(ref, {
+      shares: split.shares ?? {},
+      sharesLocked: locked,
+      lockedAt: split.lockedAt ?? null,
+      lockedBy: split.lockedBy ?? null,
+      version: chk.next,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
   });
 }
 

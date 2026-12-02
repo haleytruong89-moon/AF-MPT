@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { krCreditFor, krUnlockedMet, krTotal } from '../../src/keyResults.js';
+import { krCreditFor, krUnlockedMet, krTotal, krCpShares, splitVersionCheck } from '../../src/keyResults.js';
 import { yearPrecheck, yearCloseRefusal, buildYearSnapshot, reportFromSnapshot, mergeReports, krByPerson, mergeKrPerPic, myKrFromSnapshot } from '../../src/creditYearClose.js';
 import { effortMatrix, effortPeople, effortTable } from '../../src/effortReport.js';
 
@@ -51,6 +51,33 @@ describe('krCreditFor (R-n)', () => {
   });
 });
 
+describe('exact KR cp totals (review M-1)', () => {
+  it('KC-11 largest remainder at 0.1: the people add up to the pool', () => {
+    const shares = { uA: 33.4, uB: 33.3, uC: 33.3 };
+    const c20 = krCpShares(20, shares);
+    expect(c20).toEqual({ uA: 6.7, uB: 6.7, uC: 6.6 });
+    expect(krTotal(Object.values(c20).map((cp) => ({ cp })))).toBe(20);
+    const c10 = krCpShares(10, shares);
+    expect(c10).toEqual({ uA: 3.4, uB: 3.3, uC: 3.3 });
+    expect(krTotal(Object.values(c10).map((cp) => ({ cp })))).toBe(10);
+    const m = krCreditFor([kr({ creditPool: 20 })], { k1: locked(shares) }, 2026);
+    expect(krTotal([...m.values()].flat())).toBe(20);
+    expect(krCpShares(0, shares)).toEqual({ uA: 0, uB: 0, uC: 0 });
+    expect(krCpShares(7, { uA: 100 })).toEqual({ uA: 7 });
+  });
+});
+
+describe('split stale-write check (review M-7)', () => {
+  it('KC-12 version must match what was loaded', () => {
+    expect(splitVersionCheck(null, null)).toEqual({ ok: true, next: 1 });
+    expect(splitVersionCheck({ shares: {} }, 0)).toEqual({ ok: true, next: 1 });
+    expect(splitVersionCheck({ version: 3 }, 3)).toEqual({ ok: true, next: 4 });
+    expect(splitVersionCheck({ version: 4 }, 3).ok).toBe(false);
+    expect(splitVersionCheck({ version: 1 }, null).ok).toBe(false); // created in another tab
+    expect(splitVersionCheck(null, 2).ok).toBe(false); // deleted in another tab
+  });
+});
+
 describe('year close with KR credit', () => {
   const OP = { id: 'B', name: 'Op', weightsLocked: true, programs: [] };
   const perProject = new Map([['B', { project: OP, breakdown: [
@@ -94,9 +121,16 @@ describe('year close with KR credit', () => {
     expect(s.people.map((p) => [p.id, p.data.krCp, p.data.kr])).toEqual([['uA', 0, []], ['uD', 0, []]]);
   });
 
-  it('KC-8 two person keys with the same uid: the KR credit goes to one doc only', () => {
+  it('KC-8 two person keys with the same uid: one merged doc (project cp, tasks, rows, KR summed once)', () => {
     const s = buildYearSnapshot({ perProject, year: 2026, uidOf: () => 'uA', by: 'Ha', krCredit: new Map([['uA', [{ krId: 'k1', name: 'X', cp: 18 }]]]) });
-    expect(s.people.map((p) => p.data.krCp)).toEqual([18, 0]);
+    expect(s.people).toHaveLength(1);
+    const d = s.people[0].data;
+    expect(s.people[0].id).toBe('uA');
+    expect(d).toMatchObject({ personKey: 'a@x', cp: 7, tasks: 2, krCp: 18 });
+    expect(d.projects).toEqual([{ pid: 'B', name: 'Op', cp: 7, tasks: 2 }]);
+    expect(d.rows.map((r) => r.taskId)).toEqual(['t1', 't2']);
+    expect(d.kr).toEqual([{ krId: 'k1', name: 'X', cp: 18 }]);
+    expect(new Set(s.people.map((p) => p.id)).size).toBe(s.people.length);
   });
 
   it('KC-9 snapshot reads back with krPerPic; Lifetime sums KR credit; my record reads krCp', () => {

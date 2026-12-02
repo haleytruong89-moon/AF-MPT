@@ -86,8 +86,8 @@ export function settingsKindPatch({ kind, year, creditPoints }) {
 }
 
 // Portfolio is not here: it shows active projects only, and the Owner lands on it (S13: no full load at start).
-// key-results: the Owner's suggested KR split reads Completed tasks of closed Operation projects too.
-export const NEEDS_ALL_VIEWS = ['credit-report', 'activity', 'team-overview', 'key-results'];
+// key-results is not here either: Suggest split loads every project itself, on demand (review M-3).
+export const NEEDS_ALL_VIEWS = ['credit-report', 'activity', 'team-overview'];
 export const needsAllProjects = (view) => NEEDS_ALL_VIEWS.includes(view);
 
 /** S13: ids to load at start = all minus closed, plus the current project even if closed. Keeps order. */
