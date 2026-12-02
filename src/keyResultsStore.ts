@@ -1,0 +1,111 @@
+// W9: Firestore access for Key Results (workspaces/main/keyResults/{krId} and
+// keyResults/{krId}/private/split). Rules (R-l / R-m): Owner and active members read KRs; the
+// Owner creates / edits; the KR owner only appends one check-in (byUid = self) and sets status.
+// The split is Owner only. Every write bumps `version` and stamps `updatedBy` (rules check both).
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { auth, db } from './firebase';
+
+const WORKSPACE = 'main';
+type Data = Record<string, unknown>;
+export type CheckIn = { id: string; date: string; value: number; note: string; byUid: string };
+export type KRStatus = 'on_track' | 'at_risk' | 'off_track' | null;
+export type KR = {
+  id: string; year: number; name: string; ownerUid: string; unit: string; baseline: number; target: number;
+  direction: 'up' | 'down'; checkIns: CheckIn[]; status: KRStatus; functionKeys: string[]; workstreamIds: string[];
+  creditPool: number; outcome: null | 'met' | 'not_met'; archived: boolean; version?: number;
+};
+export type KRSplit = { shares: Record<string, number>; sharesLocked: boolean; lockedAt: string | null; lockedBy: string | null };
+
+// Fields the Owner writes from a KR (rules: keys().hasOnly(...)).
+const KR_FIELDS = ['id', 'year', 'name', 'ownerUid', 'unit', 'baseline', 'target', 'direction', 'status',
+  'functionKeys', 'workstreamIds', 'creditPool', 'outcome', 'archived'] as const;
+
+const krCol = () => collection(db, 'workspaces', WORKSPACE, 'keyResults');
+const krRef = (krId: string) => doc(db, 'workspaces', WORKSPACE, 'keyResults', krId);
+const splitRef = (krId: string) => doc(db, 'workspaces', WORKSPACE, 'keyResults', krId, 'private', 'split');
+
+const myUid = (): string => {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Not signed in.');
+  return uid;
+};
+
+/** KRs of a year (any order). */
+export async function loadKeyResults(year: number): Promise<KR[]> {
+  const snap = await getDocs(query(krCol(), where('year', '==', year)));
+  const out: KR[] = [];
+  snap.forEach((d) => { out.push({ ...(d.data() as KR), id: d.id }); });
+  return out;
+}
+
+/**
+ * Owner: create or update a KR. Check-ins are kept from the server copy (a KR owner may have
+ * added one since the form opened); the version is bumped from the server copy.
+ */
+export async function saveKeyResult(kr: KR): Promise<void> {
+  const uid = myUid();
+  await runTransaction(db, async (tx) => {
+    const ref = krRef(kr.id);
+    const cur = await tx.get(ref);
+    const data: Data = {};
+    for (const k of KR_FIELDS) data[k] = kr[k] ?? null;
+    data.archived = kr.archived === true;
+    data.functionKeys = kr.functionKeys ?? [];
+    data.workstreamIds = kr.workstreamIds ?? [];
+    data.updatedBy = uid;
+    data.updatedAt = serverTimestamp();
+    if (cur.exists()) {
+      const old = cur.data();
+      data.checkIns = Array.isArray(old.checkIns) ? old.checkIns : [];
+      data.createdAt = old.createdAt ?? null;
+      data.createdBy = old.createdBy ?? null;
+      data.version = (typeof old.version === 'number' ? old.version : 0) + 1;
+    } else {
+      data.checkIns = Array.isArray(kr.checkIns) ? kr.checkIns : [];
+      data.createdAt = serverTimestamp();
+      data.createdBy = uid;
+      data.version = 1;
+    }
+    tx.set(ref, data);
+  });
+}
+
+/**
+ * KR owner or Owner: append one check-in (byUid forced to the caller) and set status
+ * (undefined keeps the current status). Transaction on the server copy.
+ */
+export async function addCheckIn(krId: string, entry: Omit<CheckIn, 'byUid'>, status?: KRStatus): Promise<void> {
+  const uid = myUid();
+  await runTransaction(db, async (tx) => {
+    const ref = krRef(krId);
+    const cur = await tx.get(ref);
+    if (!cur.exists()) throw new Error('This key result no longer exists.');
+    const old = cur.data();
+    const list = Array.isArray(old.checkIns) ? old.checkIns : [];
+    const add: CheckIn = { id: entry.id, date: entry.date, value: entry.value, note: entry.note ?? '', byUid: uid };
+    const patch: Data = {
+      checkIns: [...list, add],
+      version: (typeof old.version === 'number' ? old.version : 0) + 1,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    };
+    if (status !== undefined) patch.status = status;
+    tx.update(ref, patch);
+  });
+}
+
+/** Owner: the split of a KR, or null when none (non-Owner: permission error). */
+export async function loadSplit(krId: string): Promise<KRSplit | null> {
+  const d = await getDoc(splitRef(krId));
+  return d.exists() ? (d.data() as KRSplit) : null;
+}
+
+/** Owner: write the split of a KR. */
+export async function saveSplit(krId: string, split: KRSplit): Promise<void> {
+  await setDoc(splitRef(krId), {
+    shares: split.shares ?? {},
+    sharesLocked: split.sharesLocked === true,
+    lockedAt: split.lockedAt ?? null,
+    lockedBy: split.lockedBy ?? null,
+  });
+}
