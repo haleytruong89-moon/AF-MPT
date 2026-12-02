@@ -1,13 +1,16 @@
 // Key Results page (plan docs/superpowers/plans/2026-12-02-work-structure-part3-5.md, Task 4; R-l / R-m).
 // Every tier reads the KRs of a year. The Owner creates / edits KRs, sets the outcome and archives;
 // the KR owner and the Owner add check-ins. Pool and outcome are shown to the Owner only.
-// The split (keyResults/{id}/private/split) is not read here. No App.jsx import: plain elements + TOK.
+// Task 5: the Owner (only) reads / writes the split (keyResults/{id}/private/split) of a met KR:
+// suggested from Completed tasks of the linked functions, edited, locked / unlocked.
+// No App.jsx import: plain elements + TOK.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, Edit2, Plus } from 'lucide-react';
+import { Archive, ArchiveRestore, Edit2, Lock, Plus, Unlock } from 'lucide-react';
 import { TOK, FONT_STACK, FONT_NUM } from '../theme.js';
 import { FUNCTIONS, FUNCTION_GROUPS, functionLabel, currentYearVN } from '../workStructure.js';
-import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES, checkInDateError, checkInMaxDate } from '../keyResults.js';
-import { loadKeyResults, saveKeyResult, addCheckIn, voidCheckIn } from '../keyResultsStore';
+import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES, checkInDateError, checkInMaxDate, suggestSplit, sharesValid, krCp, krCpShares } from '../keyResults.js';
+import { loadKeyResults, saveKeyResult, addCheckIn, voidCheckIn, loadSplit, saveSplit } from '../keyResultsStore';
+import { buildDirectoryIndex, personKey } from '../directory';
 
 const STATUS_LABEL = { on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' };
 const STATUS_TONE = {
@@ -64,7 +67,8 @@ function krOf(d, id, checkIns) {
 
 // people: active directory [{ uid, name }] for the owner select; directory: all entries, for names.
 // isOwner: workspace Owner and not in View as; readOnly: View as (no writes at all).
-export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, people = [], directory = [], showToast = null, dialogs = null }) {
+// projects / ensureAllLoaded: passed for the Owner only (suggested split).
+export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, people = [], directory = [], showToast = null, dialogs = null, projects = null, ensureAllLoaded = null }) {
   const thisYear = currentYearVN(new Date());
   const [year, setYear] = useState(thisYear);
   const [list, setList] = useState([]);
@@ -74,7 +78,17 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
   const [draft, setDraft] = useState(null);
   const [checkIn, setCheckIn] = useState(null); // { krId, date, value, note, status }
   const [busy, setBusy] = useState(false);
+  const [splits, setSplits] = useState({}); // krId -> { data: KRSplit|null } | { error }
+  const [splitEdit, setSplitEdit] = useState(null); // { krId, shares: { uid: string }, basis, unmapped, reason }
   const canOwner = isOwner && !readOnly;
+
+  // Person string (task PIC / credit share key) -> uid, through the directory (as the year close).
+  const uidOf = useMemo(() => {
+    const entries = Array.isArray(directory) ? directory : [];
+    const idx = entries.length ? buildDirectoryIndex(entries) : null;
+    const byEmail = new Map(entries.filter((e) => e?.uid && e?.email).map((e) => [String(e.email).toLowerCase(), e.uid]));
+    return (raw) => (idx ? byEmail.get(personKey(idx, raw)) || null : null);
+  }, [directory]);
 
   const nameOf = useMemo(() => {
     const m = new Map();
@@ -90,13 +104,22 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
       const rows = await loadKeyResults(year);
       rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'));
       setList(rows);
+      // Owner: splits of the met KRs (rules: Owner only; never read for other tiers).
+      if (canOwner) {
+        const met = rows.filter((k) => k.outcome === 'met');
+        const got = await Promise.all(met.map((k) => loadSplit(k.id).then(
+          (data) => [k.id, { data }],
+          (e) => [k.id, { error: e?.message || 'Could not load the split.' }],
+        )));
+        setSplits(Object.fromEntries(got));
+      }
     } catch (e) {
       setList([]);
       setLoadError(e?.message || 'Could not load key results.');
     } finally {
       setLoading(false);
     }
-  }, [year]);
+  }, [year, canOwner]);
   useEffect(() => { load(); }, [load]);
 
   // One write path: toast on error, reload on success. Returns true when the write went through.
@@ -168,6 +191,186 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
     const status = checkIn.status === 'keep' ? undefined : checkIn.status;
     const ok = await run(() => addCheckIn(checkIn.krId, entry, status), 'Check-in added');
     if (ok) setCheckIn(null);
+  };
+
+  // ── Split (Owner, outcome met) ──
+  const parsedShares = (raw) => {
+    const out = {};
+    for (const [u, s] of Object.entries(raw || {})) out[u] = toNum(s);
+    return out;
+  };
+  const toEdit = (shares) => Object.fromEntries(Object.entries(shares || {}).map(([u, v]) => [u, String(v)]));
+  const suggest = async (kr) => {
+    if (busy || !canOwner) return;
+    setBusy(true);
+    try {
+      const all = ensureAllLoaded ? await ensureAllLoaded({ showLoading: true }) : projects;
+      if (!all) { showToast?.("Couldn't suggest a split: some projects couldn't be loaded. Try again."); return; }
+      const r = suggestSplit(kr, all, { uidOf });
+      setSplitEdit({ krId: kr.id, shares: toEdit(r.shares), basis: r.basis, unmapped: r.unmapped, reason: r.reason });
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Review M-7: the version of the split this page loaded (null = none); saveSplit refuses a stale one.
+  const loadedVersion = (krId) => {
+    const d = splits[krId]?.data;
+    return d ? (Number.isFinite(d.version) ? d.version : 0) : null;
+  };
+  const writeSplit = (kr, shares, lock) => {
+    if (splits[kr.id]?.error || !(kr.id in splits)) { showToast?.("The split couldn't be loaded. Reload."); return Promise.resolve(false); }
+    const clean = Object.fromEntries(Object.entries(shares).filter(([, v]) => v > 0));
+    return run(() => saveSplit(kr.id, {
+      shares: clean, sharesLocked: lock,
+      lockedAt: lock ? new Date().toISOString() : null, lockedBy: lock ? uid : null,
+    }, loadedVersion(kr.id)), lock ? 'Split locked' : 'Split saved');
+  };
+  const saveEdit = async (kr, lock) => {
+    const shares = parsedShares(splitEdit?.shares);
+    if (!sharesValid(shares)) return;
+    if (await writeSplit(kr, shares, lock)) setSplitEdit(null);
+  };
+  const unlockSplit = async (kr, saved) => {
+    if (dialogs?.confirm) {
+      const ok = await dialogs.confirm({ title: `Unlock the split of "${kr.name}"?`, message: 'The shares can be edited again. Lock them again before the credit year is closed.', okLabel: 'Unlock' });
+      if (!ok) return;
+    }
+    await run(() => saveSplit(kr.id, { shares: saved.shares || {}, sharesLocked: false, lockedAt: null, lockedBy: null }, loadedVersion(kr.id)), 'Split unlocked');
+  };
+
+  const th = { textAlign: 'left', fontWeight: 600, fontSize: 11.5, color: TOK.muted, padding: '4px 8px', borderBottom: '1px solid ' + TOK.line };
+  const td = { fontSize: 12.5, padding: '4px 8px', verticalAlign: 'top' };
+  const basisOf = (basis, u) => (basis || []).filter((b) => b.people && b.people[u] != null);
+
+  const renderSplitEditor = (kr) => {
+    const e = splitEdit;
+    const shares = parsedShares(e.shares);
+    const valid = sharesValid(shares);
+    const total = Object.values(shares).reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+    const uids = Object.keys(e.shares);
+    const addable = (people || []).filter((p) => p.uid && !uids.includes(p.uid));
+    return (
+      <div style={{ ...panel, marginTop: 8 }}>
+        {e.reason === 'no-tasks' && (
+          <div style={{ fontSize: 12.5, color: TOK.muted, marginBottom: 6 }}>No Completed task in the linked functions of the {kr.year} Operation projects. Add people by hand.</div>
+        )}
+        {e.reason === 'unmapped' && (
+          <div style={{ fontSize: 12.5, color: TOK.muted, marginBottom: 6 }}>No person on the Completed tasks has an account in the People directory. Add people by hand.</div>
+        )}
+        {Array.isArray(e.unmapped) && e.unmapped.length > 0 && (
+          <div role="alert" style={{ fontSize: 12, color: TOK.healthAmber, background: TOK.healthAmberBg, padding: '6px 8px', borderRadius: 6, marginBottom: 6 }}>
+            Left out (not in the People directory with an account): {e.unmapped.map((x) => `${x.name} (weight ${x.weight})`).join(', ')}.
+          </div>
+        )}
+        {uids.length > 0 && (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+              <thead><tr><th style={th}>Person</th><th style={th}>%</th><th style={th}>cp</th>{e.basis && <th style={th}>Basis</th>}</tr></thead>
+              <tbody>
+                {uids.map((u) => {
+                  const pct = shares[u];
+                  const tasks = basisOf(e.basis, u);
+                  return (
+                    <tr key={u}>
+                      <td style={td}>{nameOf(u)}</td>
+                      <td style={td}>
+                        <input style={{ ...field, width: 80 }} type="number" min={0} max={100} step={0.1} value={e.shares[u]}
+                          aria-label={`Share of ${nameOf(u)}`}
+                          onChange={(ev) => { const v = ev.target.value; setSplitEdit((s) => ({ ...s, shares: { ...s.shares, [u]: v } })); }} />
+                      </td>
+                      <td style={{ ...td, fontFamily: FONT_NUM }}>{Number.isFinite(pct) ? krCp(kr.creditPool, pct) : '—'}</td>
+                      {e.basis && (
+                        <td style={td}>
+                          {tasks.length === 0 ? <span style={{ color: TOK.muted }}>Added by hand</span> : (
+                            <details>
+                              <summary style={{ cursor: 'pointer', color: TOK.muted }}>{tasks.length} task{tasks.length === 1 ? '' : 's'}</summary>
+                              <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                                {tasks.map((b) => (
+                                  <li key={`${b.projectId}/${b.taskId}`} style={{ fontSize: 12 }}>
+                                    {b.name} <span style={{ color: TOK.muted }}>({b.projectName}; weight {b.weight}{b.people[u] < 100 ? `, ${Math.round(b.people[u] * 10) / 10}%` : ''})</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8, fontSize: 12.5 }}>
+          <span style={{ fontFamily: FONT_NUM, color: valid ? TOK.muted : TOK.danger }}>Total {Math.round(total * 100) / 100}%{valid ? '' : ' (must be 100%)'}</span>
+          {addable.length > 0 && (
+            <select style={field} value="" aria-label="Add person"
+              onChange={(ev) => { const v = ev.target.value; if (v) setSplitEdit((s) => ({ ...s, shares: { ...s.shares, [v]: '0' } })); }}>
+              <option value="">Add person…</option>
+              {addable.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
+            </select>
+          )}
+        </div>
+        <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" style={{ ...primary, ...disabledLook(!valid || busy) }} disabled={!valid || busy} onClick={() => saveEdit(kr, false)}>Save</button>
+          <button type="button" style={{ ...btn, ...disabledLook(!valid || busy) }} disabled={!valid || busy} onClick={() => saveEdit(kr, true)}><Lock size={14} /> Save and lock</button>
+          <button type="button" style={btn} disabled={busy} onClick={() => setSplitEdit(null)}>Cancel</button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSplit = (kr) => {
+    if (kr.outcome == null) return <div style={{ marginTop: 8, fontSize: 12.5, color: TOK.muted }}>KR credit split: set the outcome first.</div>;
+    if (kr.outcome === 'not_met') return <div style={{ marginTop: 8, fontSize: 12.5, color: TOK.muted }}>No KR credit (outcome: not met).</div>;
+    if (splitEdit?.krId === kr.id) return renderSplitEditor(kr);
+    const st = splits[kr.id];
+    if (!st) return <div style={{ marginTop: 8, fontSize: 12.5, color: TOK.muted }}>Loading the split…</div>;
+    if (st.error) return <div role="alert" style={{ marginTop: 8, fontSize: 12.5, color: TOK.danger }}>{st.error}</div>;
+    const saved = st.data;
+    const shares = saved?.shares || {};
+    const uids = Object.keys(shares);
+    const locked = saved?.sharesLocked === true;
+    const cpOf = krCpShares(kr.creditPool, shares); // review M-1: the people add up to the pool
+    return (
+      <div style={{ marginTop: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}>
+          <b>KR credit split</b>
+          {saved && (locked
+            ? <span style={{ ...chip, color: TOK.healthGreen, background: TOK.healthGreenBg }}>Locked{saved.lockedAt ? ` ${String(saved.lockedAt).slice(0, 10)}` : ''}{saved.lockedBy ? ` by ${nameOf(saved.lockedBy)}` : ''}</span>
+            : <span style={{ ...chip, color: TOK.healthAmber, background: TOK.healthAmberBg }}>Not locked</span>)}
+          <span style={{ flex: 1 }} />
+          {locked ? (
+            <button type="button" style={btn} disabled={busy} onClick={() => unlockSplit(kr, saved)}><Unlock size={14} /> Unlock</button>
+          ) : (
+            <>
+              <button type="button" style={btn} disabled={busy} onClick={() => suggest(kr)}>Suggest split</button>
+              {saved && <button type="button" style={btn} disabled={busy} onClick={() => setSplitEdit({ krId: kr.id, shares: toEdit(shares), basis: null, unmapped: [], reason: null })}><Edit2 size={14} /> Edit</button>}
+              {saved && (
+                <button type="button" style={{ ...btn, ...disabledLook(!sharesValid(shares) || busy) }} disabled={!sharesValid(shares) || busy}
+                  onClick={() => writeSplit(kr, shares, true)}><Lock size={14} /> Lock</button>
+              )}
+            </>
+          )}
+        </div>
+        {!saved && <div style={{ fontSize: 12.5, color: TOK.muted, marginTop: 4 }}>No split yet. Suggest one from the Completed tasks of the linked functions.</div>}
+        {uids.length > 0 && (
+          <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 6 }}>
+            <thead><tr><th style={th}>Person</th><th style={th}>%</th><th style={th}>cp</th></tr></thead>
+            <tbody>
+              {uids.map((u) => (
+                <tr key={u}>
+                  <td style={td}>{nameOf(u)}</td>
+                  <td style={{ ...td, fontFamily: FONT_NUM }}>{shares[u]}</td>
+                  <td style={{ ...td, fontFamily: FONT_NUM }}>{cpOf[u] ?? krCp(kr.creditPool, shares[u])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    );
   };
 
   const renderForm = () => (
@@ -322,6 +525,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
             </button>
           </div>
         )}
+        {canOwner && renderSplit(kr)}
 
         {canCheckIn && checkIn?.krId !== kr.id && (
           <div style={{ marginTop: 10 }}>
@@ -374,7 +578,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
     <div style={{ flex: 1, overflowY: 'auto', padding: 16, fontFamily: FONT_STACK, color: TOK.ink }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: TOK.muted }}>Year
-          <select style={field} value={year} onChange={(e) => { setYear(Number(e.target.value)); setDraft(null); setCheckIn(null); }}>
+          <select style={field} value={year} onChange={(e) => { setYear(Number(e.target.value)); setDraft(null); setCheckIn(null); setSplitEdit(null); }}>
             {years.sort((a, b) => a - b).map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
         </label>

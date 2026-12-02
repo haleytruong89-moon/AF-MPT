@@ -79,14 +79,44 @@ export function cellText(c, { showRemaining = false } = {}) {
 }
 
 /**
+ * Task 6: matrix people plus KR credit. kr = Map<personKey, { name, cp }> (null = no KR data).
+ * -> [{ id, name, total, kr, grand }] where grand = project cp + KR cp (1 decimal); people with
+ * KR credit only are added at the end (total empty), biggest KR first.
+ */
+export function effortPeople(m, kr = null) {
+  const krOf = (id) => round1(Number(kr?.get?.(id)?.cp) || 0);
+  const out = m.people.map((p) => ({ ...p, kr: krOf(p.id), grand: round1(p.total.cp + krOf(p.id)) }));
+  const seen = new Set(m.people.map((p) => p.id));
+  const extra = [];
+  for (const [id, v] of kr || new Map()) {
+    if (seen.has(id) || !(Number(v?.cp) > 0)) continue;
+    extra.push({ id, name: v.name || id, total: emptyCell(), kr: krOf(id), grand: krOf(id) });
+  }
+  extra.sort((a, b) => b.kr - a.kr || String(a.name).localeCompare(String(b.name)));
+  return out.concat(extra);
+}
+
+/**
  * Table for copy: by = 'person' (rows people, columns projects) or 'project' (the reverse).
  * -> { header: string[], rows: string[][] } with a Total column; cells "cp (tasks)".
+ * Task 6: opts.kr (Map<personKey, { name, cp }>) adds KR credit: by person, columns
+ * "KR credit" and "Total incl. KR"; by project, a last row "KR credit" (people as columns).
  */
 export function effortTable(m, by = 'person', opts = {}) {
-  const rowsOf = by === 'person' ? m.people : m.projects;
-  const colsOf = by === 'person' ? m.projects : m.people;
+  const kr = opts.kr || null;
+  const people = kr ? effortPeople(m, kr) : m.people;
+  const rowsOf = by === 'person' ? people : m.projects;
+  const colsOf = by === 'person' ? m.projects : people;
   const cellOf = (r, c) => (by === 'person' ? m.cell(r.id, c.id) : m.cell(c.id, r.id));
-  const header = [by === 'person' ? 'Person' : 'Project', ...colsOf.map((c) => c.name), 'Total'];
-  const rows = rowsOf.map((r) => [r.name, ...colsOf.map((c) => cellText(cellOf(r, c), opts)), cellText(r.total, opts)]);
+  const krHead = kr && by === 'person' ? ['KR credit', 'Total incl. KR'] : [];
+  const header = [by === 'person' ? 'Person' : 'Project', ...colsOf.map((c) => c.name), 'Total', ...krHead];
+  const rows = rowsOf.map((r) => [
+    r.name, ...colsOf.map((c) => cellText(cellOf(r, c), opts)), cellText(r.total, opts),
+    ...(krHead.length ? [r.kr > 0 ? String(r.kr) : '', String(r.grand)] : []),
+  ]);
+  if (kr && by === 'project') {
+    const sum = round1(people.reduce((s, p) => s + p.kr, 0));
+    rows.push(['KR credit', ...people.map((p) => (p.kr > 0 ? String(p.kr) : '')), sum > 0 ? String(sum) : '']);
+  }
   return { header, rows };
 }

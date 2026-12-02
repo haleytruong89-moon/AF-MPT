@@ -29,9 +29,11 @@ import { personDelivery } from './delivery.js';
 import { DEFAULT_CREDIT_POINTS, weightsOverflow, taskCounts, effectiveWeights as getEffectiveWeights, defaultCreditShares as computeDefaultCreditShares, computeProjectCredits, programHasWork, wsHasWork } from './creditCalc.js';
 import { LIFETIME, vnYear, creditRowsForPeriod, creditPeriodYears } from './creditYears.js';
 import { isClosedProject, closePatch, reopenPatch, nextYearName, copyStructure } from './projectLifecycle.js';
-import { effortMatrix, cellText, effortTable } from './effortReport.js';
-import { yearPrecheck, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, mergeReports, myCreditFromSnapshot } from './creditYearClose.js';
+import { effortMatrix, cellText, effortTable, effortPeople } from './effortReport.js';
+import { yearPrecheck, yearCloseRefusal, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, mergeReports, myCreditFromSnapshot, krByPerson, mergeKrPerPic, myKrFromSnapshot } from './creditYearClose.js';
 import { loadCreditYearDocs, loadYearSnapshot, writeYearSnapshot, saveYearDoc, loadMyYearPerson } from './creditYearsStore';
+import { loadKrCreditInputs } from './keyResultsStore';
+import { krCreditFor, krTotal } from './keyResults.js';
 import { PERIODS, periodRange, closedByMe, creditYears, myCreditByYear, toTsv } from './myRecord.js';
 import { scopeAppliesTo, isCrossProjectView, validScope, scopedProject, actionInScope, decisionInScope, scopedCounts, initialScope, scopeParts, scopeOptions, managesIn } from './scope.js';
 import { personWorkload } from './workload.js';
@@ -11656,6 +11658,9 @@ function ByProjectView({
   );
 }
 
+// Task 6: one person's KR credit list -> { cp, kr }.
+const krTotalsOf = (list) => ({ cp: krTotal(list || []), kr: list || [] });
+
 // Audit 25/11 wave 4 (HOD Q6, MB-14, MB-15): my own record — what I closed, on time or late,
 // and my credit by year with per-task rows. Only my rows; nobody else's points are shown.
 function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onOpen = null, loadingClosed = false }) {
@@ -11683,7 +11688,7 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onO
     setFrozen({ year, doc: null, loaded: false });
     loadMyYearPerson(year, snapUid)
       .then((d) => { if (live) setFrozen({ year, doc: d, loaded: true }); })
-      .catch((e) => { console.warn('[credit years] my record load failed:', e); if (live) setFrozen({ year, doc: null, loaded: true }); });
+      .catch((e) => { console.warn('[credit years] my record load failed:', e); if (live) setFrozen({ year, doc: null, loaded: true, error: true }); });
     return () => { live = false; };
   }, [frozenYear, year, snapUid]);
   const creditsOf = useMemo(() => {
@@ -11700,6 +11705,21 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onO
   const liveCredit = useMemo(() => myCreditByYear({ projects, isMe, year, creditsOf, currentYear: thisYear }), [projects, isMe, year, creditsOf, thisYear]);
   const frozenReady = frozenYear && frozen.year === year && frozen.loaded;
   const credit = useMemo(() => (frozenYear ? (frozenReady ? myCreditFromSnapshot(frozen.doc) : []) : liveCredit), [frozenYear, frozenReady, frozen, liveCredit]);
+  // Task 6 (R-l / R-n): KR credit. Closed year: my frozen person doc. Open year: live only for
+  // the Owner's own record (splits are Owner-only); members see a note.
+  const ownerLiveKr = !!snapUid && !!me?.isOwner && !frozenYear;
+  const [liveKr, setLiveKr] = useState({ year: null, data: null, error: false });
+  useEffect(() => {
+    if (!ownerLiveKr) return undefined;
+    let live = true;
+    loadKrCreditInputs(year)
+      .then((d) => { if (live) setLiveKr({ year, data: krTotalsOf(krCreditFor(d.krs, d.splits, year).get(snapUid)), error: false }); })
+      .catch((e) => { console.warn('[kr credit] my record load failed:', e); if (live) setLiveKr({ year, data: null, error: true }); });
+    return () => { live = false; };
+  }, [ownerLiveKr, year, snapUid]);
+  // Review M-5: a failed read of my frozen record is not "no KR credit".
+  const myKr = frozenYear ? (frozenReady && !frozen.error ? myKrFromSnapshot(frozen.doc) : null)
+    : ownerLiveKr ? (liveKr.year === year ? liveKr.data : null) : null;
   const r1 = (n) => Math.round(n * 10) / 10;
   const timingText = (t) => (t.kind === 'on-time' ? 'On time' : t.kind === 'late' ? `${t.lateDays} day${t.lateDays === 1 ? '' : 's'} late` : t.kind === 'dropped' ? 'Dropped' : t.kind === 'no-due' ? 'No due date' : t.kind === 'approx' ? 'Date estimated' : 'Not rated');
   const copy = async (text) => {
@@ -11795,6 +11815,23 @@ function MyRecordSection({ projects, isMe, dirIndex, showToast, onTaskClick, onO
           </table>
         </div>
       ))}
+      {/* Task 6: KR credit */}
+      {(!frozenYear || frozenReady) && (
+        <div style={{ fontSize: 12, color: TOK.muted, marginTop: 4 }}>
+          {myKr
+            ? (myKr.kr.length
+              ? <>
+                <div style={{ color: TOK.ink, fontWeight: 500, marginBottom: 2 }}>KR credit {year} · {myKr.cp} cp{frozenYear ? <span style={{ fontWeight: 400, color: TOK.muted }}> · Final for {year}</span> : null}</div>
+                {myKr.kr.map((x, i) => <div key={x.krId + ':' + i}>{x.name} · {x.cp} cp</div>)}
+              </>
+              : `No KR credit for you in ${year}.`)
+            : frozenYear
+              ? `Your ${year} KR credit couldn't be loaded. Reload to try again.`
+              : ownerLiveKr
+              ? (liveKr.year === year && liveKr.error ? "Key results couldn't be loaded." : 'Loading KR credit…')
+              : 'KR credit is shown after the year is closed'}
+        </div>
+      )}
       </>)}
     </MyWorkSection>
   );
@@ -12552,6 +12589,9 @@ function MyWorkView({
 }
 
 const EMPTY_CREDIT_REPORT = { totalCp: 0, perPic: new Map(), perProject: new Map() };
+// Task 6 (R-n): Credits table columns (PIC, earned, projected, % of total, % earned, KR credit, total, ›).
+const PIC_GRID = '1.5fr 1fr 1fr 0.8fr 1fr 0.9fr 0.9fr 0.4fr';
+const KR_CREDIT_TIP = 'KR credit: key results of the year with outcome Met and a locked split (pool × share). Counted in the KR\'s year; closed years from the frozen figures; Lifetime adds every year.';
 function CreditReportView({ projects, isOwner, showToast, dialogs, author, authUid = null, dirEntries = [], ensureAllLoaded = null }) {
   // ─── ALL hooks declared BEFORE any return (Rules of Hooks) ───
   const dirIndex = useContext(DirectoryIndexContext);
@@ -12583,13 +12623,38 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
     }
   }, [neededSnaps, snapCache]);
   const snapLoading = neededSnaps.some((y) => !snapCache[y]);
-  const report = useMemo(() => {
-    if (selectedYear !== LIFETIME) {
-      return closedYears.includes(selectedYear) ? (snapCache[selectedYear] || EMPTY_CREDIT_REPORT) : computeWorkspaceCredits(projects, selectedYear, dirIndex);
+  // Task 6 (R-n): KR credit of the open years shown (closed years: from the snapshot). Owner only.
+  const [krCache, setKrCache] = useState({}); // year -> { krs, splits } | { error }
+  const neededKrYears = useMemo(() => (selectedYear === LIFETIME ? allYears : [selectedYear]).filter((y) => !closedYears.includes(y)), [selectedYear, allYears, closedYears]);
+  const krInflight = useRef(new Set());
+  useEffect(() => {
+    if (!isOwner) return;
+    for (const y of neededKrYears) {
+      if (krCache[y] || krInflight.current.has(y)) continue;
+      krInflight.current.add(y);
+      loadKrCreditInputs(y)
+        .then((d) => setKrCache((c) => ({ ...c, [y]: d })))
+        .catch((e) => { console.warn('[kr credit] load failed:', y, e); setKrCache((c) => ({ ...c, [y]: { error: e?.message || String(e) } })); })
+        .finally(() => { krInflight.current.delete(y); });
     }
-    if (!closedYears.length) return computeWorkspaceCredits(projects, LIFETIME, dirIndex);
-    return mergeReports(allYears.map((y) => (closedYears.includes(y) ? snapCache[y] : computeWorkspaceCredits(projects, y, dirIndex))));
-  }, [projects, selectedYear, dirIndex, closedYears, snapCache, allYears]);
+  }, [isOwner, neededKrYears, krCache]);
+  // Review M-4: only the Owner loads KR data (View as passes isOwner false).
+  const krLoading = isOwner && neededKrYears.some((y) => !krCache[y]);
+  const krFailed = isOwner && neededKrYears.some((y) => krCache[y]?.error);
+  const personOfUid = useMemo(() => {
+    const m = new Map((dirEntries || []).filter((e) => e?.uid).map((e) => [e.uid, { personKey: String(e.email || e.uid).trim().toLowerCase(), name: e.displayName || e.email || e.uid }]));
+    return (uid) => m.get(uid) || null;
+  }, [dirEntries]);
+  const report = useMemo(() => {
+    const liveKr = (y) => (krCache[y] && !krCache[y].error ? krByPerson(krCreditFor(krCache[y].krs, krCache[y].splits, y), personOfUid) : new Map());
+    const live = (y) => ({ ...computeWorkspaceCredits(projects, y, dirIndex), krPerPic: liveKr(y) });
+    if (selectedYear !== LIFETIME) {
+      return closedYears.includes(selectedYear) ? (snapCache[selectedYear] || EMPTY_CREDIT_REPORT) : live(selectedYear);
+    }
+    if (!closedYears.length) return { ...computeWorkspaceCredits(projects, LIFETIME, dirIndex), krPerPic: mergeKrPerPic(allYears.map(liveKr)) };
+    return mergeReports(allYears.map((y) => (closedYears.includes(y) ? snapCache[y] : live(y))));
+  }, [projects, selectedYear, dirIndex, closedYears, snapCache, allYears, krCache, personOfUid]);
+  const krPerPic = report.krPerPic || new Map();
   // Audit 27/11: points of each pool nobody can earn today (tasks without a PIC, no task at all).
   const unallocated = useMemo(() => Object.values(projects || {}).filter((p) => p && p.lifecycle !== 'closed').map((p) => {
     const c = computeProjectCredits(p, dirIndex);
@@ -12604,12 +12669,24 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
     const all = ensureAllLoaded ? await ensureAllLoaded() : projects;
     if (!all) { showToast(`Couldn't close ${y}: some projects couldn't be loaded. Try again.`); return; }
     const live = computeWorkspaceCredits(all, y, dirIndex);
-    const pc = yearPrecheck(all, y, live.perProject);
+    // Task 6 (R-n): KRs + splits of the year, read fresh; a met KR without a locked split blocks the close.
+    let kc;
+    try { kc = await loadKrCreditInputs(y); } catch (e) {
+      console.warn('[kr credit] load failed:', e);
+      showToast("Key Results couldn't be loaded (rules may not be published yet). Year close stopped.");
+      return;
+    }
+    setKrCache((c) => ({ ...c, [y]: kc }));
+    const pc = yearPrecheck(all, y, live.perProject, kc);
+    const refusal = yearCloseRefusal(pc);
+    if (refusal) { await dialogs.alert({ title: `Can't close credit year ${y}`, message: refusal + '\n\nLock it on the Key results page, then close the year.' }); return; }
+    const krCredit = krCreditFor(kc.krs, kc.splits, y);
     const list = (items, fmt) => items.slice(0, 8).map((x) => '  • ' + fmt(x)).join('\n') + (items.length > 8 ? `\n  … and ${items.length - 8} more` : '');
     const parts = [];
     if (pc.submitted.length) parts.push(`Waiting for approval (${pc.submitted.length}) — they will count in the year they are approved:\n` + list(pc.submitted, (x) => `${x.taskName} (${x.projectName})`));
     if (pc.noDate.length) parts.push(`Closed with no close date, counted in ${y} by the project's credit year (${pc.noDate.length}):\n` + list(pc.noDate, (x) => `${x.taskName} (${x.projectName})`));
     if (pc.unlocked.length) parts.push(`Weights not locked (${pc.unlocked.length}):\n` + list(pc.unlocked, (x) => x.name));
+    if (krCredit.size) parts.push(`KR credit frozen with the year: ${Math.round([...krCredit.values()].reduce((s, l) => s + krTotal(l), 0) * 10) / 10} cp to ${krCredit.size} ${krCredit.size === 1 ? 'person' : 'people'}.`);
     const ok = await dialogs.confirm({
       title: `Close credit year ${y}?`,
       message: `The ${y} credit of every person and project is frozen. Reports for ${y} then read the frozen figures; later edits to ${y} tasks do not change them. You can reopen the year (reason required) and close it again.`
@@ -12621,7 +12698,7 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
     setYearBusy(true);
     try {
       const uidByEmail = new Map((dirEntries || []).filter((e) => e?.uid && e?.email).map((e) => [String(e.email).toLowerCase(), e.uid]));
-      const snap = buildYearSnapshot({ perProject: live.perProject, year: y, uidOf: (k) => uidByEmail.get(String(k).toLowerCase()) || null, by: author, byUid: authUid, precheck: pc, prevLog: yearDocs[y]?.log || [] });
+      const snap = buildYearSnapshot({ perProject: live.perProject, year: y, uidOf: (k) => uidByEmail.get(String(k).toLowerCase()) || null, by: author, byUid: authUid, precheck: pc, prevLog: yearDocs[y]?.log || [], krCredit, personOfUid });
       await writeYearSnapshot(y, snap);
       setSnapCache((c) => { const n = { ...c }; delete n[y]; return n; });
       await reloadYears();
@@ -12652,15 +12729,22 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
   };
 
   const picRows = useMemo(() => {
+    const kr = report.krPerPic || new Map();
     const rows = Array.from(report.perPic.entries()).map(([id, val]) => ({
       id, name: val.name,
       earned: val.earned,
       projected: val.projected,
       pct: report.totalCp > 0 ? (val.projected / report.totalCp) * 100 : 0,
       pctEarned: val.projected > 0 ? (val.earned / val.projected) * 100 : 0,
+      kr: kr.get(id)?.cp || 0,
     }));
+    // Task 6: people with KR credit only.
+    for (const [id, v] of kr) if (!report.perPic.has(id) && v.cp > 0) rows.push({ id, name: v.name, earned: 0, projected: 0, pct: 0, pctEarned: 0, kr: v.cp });
+    for (const r of rows) r.total = r.earned + r.kr;
     if (sortBy === 'name') rows.sort((a, b) => a.name.localeCompare(b.name));
     else if (sortBy === 'earned') rows.sort((a, b) => b.earned - a.earned);
+    else if (sortBy === 'kr') rows.sort((a, b) => b.kr - a.kr);
+    else if (sortBy === 'total') rows.sort((a, b) => b.total - a.total);
     else if (sortBy === 'pct') rows.sort((a, b) => b.pct - a.pct);
     else rows.sort((a, b) => b.projected - a.projected);
     return rows;
@@ -12730,6 +12814,8 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
       'Projected (cp)': Math.round(r.projected * 100) / 100,
       '% of total': Math.round(r.pct * 10) / 10 + '%',
       '% earned (vs projected)': Math.round(r.pctEarned * 10) / 10 + '%',
+      'KR credit (cp)': Math.round(r.kr * 10) / 10,
+      'Total incl. KR (cp)': Math.round(r.total * 100) / 100,
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(picSheet), 'PIC summary');
 
@@ -12826,7 +12912,7 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
           <SummaryCard label="Total credit pool" value={`${Math.round(summary.totalProjected * 10) / 10} cp`} sub={`${summary.projectCount} project${summary.projectCount === 1 ? '' : 's'}`} />
           <SummaryCard label="Earned so far" value={`${Math.round(summary.totalEarned * 10) / 10} cp`} sub={`${Math.round(summary.overallEarnedPct * 10) / 10}% of projected`} accent={TOK.doneFg} />
           <SummaryCard label="Locked projects" value={`${summary.lockedCount} / ${summary.projectCount}`} sub={summary.lockedCount === summary.projectCount && summary.projectCount > 0 ? 'All locked' : 'Partial'} accent={summary.lockedCount === summary.projectCount && summary.projectCount > 0 ? TOK.overdueFg : TOK.muted} />
-          <SummaryCard label="Distinct PICs" value={String(picRows.length)} sub="With credit allocation" />
+          <SummaryCard label="Distinct PICs" value={String(picRows.filter((r) => report.perPic.has(r.id)).length)} sub="With credit allocation" />
         </div>
 
         {picRows.length === 0 ? (
@@ -12844,7 +12930,7 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
             {/* Per-PIC table */}
             <div style={{ background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 8, overflow: 'hidden', marginBottom: 16 }}>
               <div style={{
-                display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 1fr 1fr 0.5fr', gap: 10,
+                display: 'grid', gridTemplateColumns: PIC_GRID, gap: 10,
                 padding: '10px 14px', background: TOK.bg, fontSize: 11, fontWeight: 500,
                 color: TOK.muted, letterSpacing: 0.3, textTransform: 'uppercase', borderBottom: '1px solid ' + TOK.line,
               }}>
@@ -12853,13 +12939,15 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
                 <SortableHeader label="Projected (cp)" field="projected" sortBy={sortBy} onSort={setSortBy} align="right" />
                 <SortableHeader label="% of total" field="pct" sortBy={sortBy} onSort={setSortBy} align="right" />
                 <div style={{ textAlign: 'right' }}>% earned</div>
+                <div title={KR_CREDIT_TIP}><SortableHeader label={krLoading ? 'KR credit…' : 'KR credit'} field="kr" sortBy={sortBy} onSort={setSortBy} align="right" /></div>
+                <div title="Earned + KR credit"><SortableHeader label="Total (cp)" field="total" sortBy={sortBy} onSort={setSortBy} align="right" /></div>
                 <div></div>
               </div>
               {picRows.map((r) => (
                 <div key={r.id}
                   onClick={() => setSelectedPic(selectedPic === r.id ? null : r.id)}
                   style={{
-                    display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 1fr 1fr 0.5fr', gap: 10,
+                    display: 'grid', gridTemplateColumns: PIC_GRID, gap: 10,
                     padding: '12px 14px', borderBottom: '1px solid ' + TOK.line,
                     cursor: 'pointer', alignItems: 'center',
                     background: selectedPic === r.id ? TOK.programBg : 'transparent',
@@ -12883,6 +12971,12 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
                       <div style={{ width: `${Math.min(100, r.pctEarned)}%`, height: '100%', background: TOK.doneFg }} />
                     </div>
                     <span style={{ fontSize: 11, color: TOK.muted, marginLeft: 6 }}>{Math.round(r.pctEarned)}%</span>
+                  </div>
+                  <div style={{ textAlign: 'right', fontSize: 13, color: r.kr > 0 ? TOK.ink : TOK.subtle, fontFamily: FONT_NUM }}>
+                    {r.kr > 0 ? Math.round(r.kr * 10) / 10 : '—'}
+                  </div>
+                  <div style={{ textAlign: 'right', fontSize: 13, color: TOK.ink, fontWeight: 500, fontFamily: FONT_NUM }}>
+                    {Math.round(r.total * 100) / 100}
                   </div>
                   <div style={{ textAlign: 'right', fontSize: 11, color: TOK.subtle }}>
                     {selectedPic === r.id ? '▼' : '▶'}
@@ -12960,7 +13054,26 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
                 ))}
               </div>
             )}
+            {/* Task 6: KR credit of the selected person */}
+            {selectedPic && krPerPic.get(selectedPic)?.kr?.length > 0 && (
+              <div style={{ background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 16, marginTop: 10 }}>
+                <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 6 }}>
+                  {krPerPic.get(selectedPic).name} — KR credit · {krPerPic.get(selectedPic).cp} cp
+                </div>
+                {krPerPic.get(selectedPic).kr.map((x, i) => (
+                  <div key={x.krId + ':' + i} style={{ display: 'flex', gap: 8, fontSize: 12, padding: '2px 0' }}>
+                    <span style={{ flex: 1 }}>{x.name}</span>
+                    <span style={{ color: TOK.doneFg, fontFamily: FONT_NUM }}>{x.cp} cp</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </>
+        )}
+        {krFailed && (
+          <div style={{ marginTop: 8, fontSize: 12, color: TOK.overdueFg }}>
+            Key results couldn't be loaded: KR credit is not included above. Reload the page to try again.
+          </div>
         )}
 
         <EffortReportSection report={report} period={selectedYear} thisYear={thisYear} showToast={showToast} />
@@ -12981,18 +13094,23 @@ function EffortReportSection({ report, period, thisYear, showToast }) {
   const [showRemaining, setShowRemaining] = useState(false);
   const [sel, setSel] = useState(null); // { personId, pid }
   const m = useMemo(() => effortMatrix(report.perProject), [report]);
+  // Task 6: KR credit column / row (people with KR credit only are added).
+  const kr = report.krPerPic || null;
+  const people = useMemo(() => effortPeople(m, kr), [m, kr]);
   useEffect(() => { setSel(null); }, [period, by]);
-  if (!m.people.length) return null;
+  if (!people.length) return null;
   const remainingAllowed = period === LIFETIME || period === thisYear;
   const opts = { showRemaining: remainingAllowed && showRemaining };
-  const rowsOf = by === 'person' ? m.people : m.projects;
-  const colsOf = by === 'person' ? m.projects : m.people;
+  const rowsOf = by === 'person' ? people : m.projects;
+  const colsOf = by === 'person' ? m.projects : people;
+  const krSum = Math.round(people.reduce((s, p) => s + p.kr, 0) * 10) / 10;
+  const r1e = (n) => Math.round(n * 10) / 10;
   const keyOf = (r, c) => (by === 'person' ? { personId: r.id, pid: c.id } : { personId: c.id, pid: r.id });
   const selCell = sel ? m.cell(sel.personId, sel.pid) : null;
   const selPerson = sel ? m.people.find((p) => p.id === sel.personId) : null;
   const selProject = sel ? m.projects.find((p) => p.id === sel.pid) : null;
   const copy = () => {
-    const t = effortTable(m, by, opts);
+    const t = effortTable(m, by, { ...opts, kr });
     copyPlainText(toTsv(t.header, t.rows), showToast);
   };
   const th = { padding: '8px 10px', fontSize: 11, fontWeight: 500, color: TOK.muted, textAlign: 'right', whiteSpace: 'nowrap', borderBottom: '1px solid ' + TOK.line, background: TOK.bg };
@@ -13025,6 +13143,8 @@ function EffortReportSection({ report, period, thisYear, showToast }) {
               <th style={{ ...th, textAlign: 'left', position: 'sticky', left: 0 }}>{by === 'person' ? 'Person' : 'Project'}</th>
               {colsOf.map((c) => <th key={c.id} style={th} title={c.name}>{c.name}{c.closed ? ' 🔒' : ''}</th>)}
               <th style={th}>Total</th>
+              {kr && by === 'person' && <th style={th} title={KR_CREDIT_TIP}>KR credit</th>}
+              {kr && by === 'person' && <th style={th} title="Project credit + KR credit">Total incl. KR</th>}
             </tr>
           </thead>
           <tbody>
@@ -13043,13 +13163,24 @@ function EffortReportSection({ report, period, thisYear, showToast }) {
                     </td>
                   );
                 })}
-                <td style={{ ...td, fontWeight: 500 }}>{cellText(r.total, opts)}</td>
+                <td style={{ ...td, fontWeight: 500 }}>{cellText(r.total, opts) || '—'}</td>
+                {kr && by === 'person' && <td style={{ ...td, color: r.kr > 0 ? TOK.ink : TOK.subtle }}>{r.kr > 0 ? r.kr : '—'}</td>}
+                {kr && by === 'person' && <td style={{ ...td, fontWeight: 500 }}>{r.grand}</td>}
               </tr>
             ))}
+            {kr && by === 'project' && (
+              <tr>
+                <td style={{ ...td, fontFamily: FONT_STACK, textAlign: 'left', fontWeight: 500, position: 'sticky', left: 0, background: TOK.surface }} title={KR_CREDIT_TIP}>KR credit</td>
+                {colsOf.map((c) => <td key={c.id} style={{ ...td, color: c.kr > 0 ? TOK.ink : TOK.subtle }}>{c.kr > 0 ? c.kr : '—'}</td>)}
+                <td style={{ ...td, fontWeight: 500 }}>{krSum > 0 ? krSum : '—'}</td>
+              </tr>
+            )}
             <tr>
               <td style={{ ...td, fontFamily: FONT_STACK, textAlign: 'left', fontWeight: 600, position: 'sticky', left: 0, background: TOK.surface }}>Total</td>
               {colsOf.map((c) => <td key={c.id} style={{ ...td, fontWeight: 500 }}>{cellText(c.total, opts)}</td>)}
               <td style={{ ...td, fontWeight: 600 }}>{cellText(m.total, opts)}</td>
+              {kr && by === 'person' && <td style={{ ...td, fontWeight: 600 }}>{krSum > 0 ? krSum : '—'}</td>}
+              {kr && by === 'person' && <td style={{ ...td, fontWeight: 600 }}>{r1e(m.total.cp + krSum)}</td>}
             </tr>
           </tbody>
         </table>
@@ -15391,7 +15522,8 @@ export default function App() {
               )}
               {view === 'key-results' && (
                 <KeyResultsView isOwner={isOwner && !impersonatingAs} readOnly={!!impersonatingAs} uid={authUser?.uid || null}
-                  people={recurringPeople} directory={dirEntries} showToast={showToast} dialogs={dialogs} />
+                  people={recurringPeople} directory={dirEntries} showToast={showToast} dialogs={dialogs}
+                  projects={isOwner && !impersonatingAs ? projects : null} ensureAllLoaded={isOwner && !impersonatingAs ? ensureAllLoaded : null} />
               )}
               {view === 'credit-report' && !isOwner && (
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: TOK.muted, fontSize: 13 }}>
