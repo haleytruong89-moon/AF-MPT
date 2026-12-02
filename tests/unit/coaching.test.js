@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeActivityIndex, computeActivityIndexWithTrend, rankCoachingPriorities, cadenceScore, taskHandInDate, deliverySample } from '../../src/coaching.js';
+import { computeActivityIndex, computeActivityIndexWithTrend, rankCoachingPriorities, cadenceScore, taskHandInDate, deliverySample, topDeliveryRates } from '../../src/coaching.js';
 
 // Audit 27/11, hand-computed. Today = Wed 10 Dec 2026; task window 12 weeks, action window 4 weeks.
 const NOW = new Date(2026, 11, 10, 12, 0);
@@ -70,5 +70,18 @@ describe('Coaching engine (audit 27/11)', () => {
     ]));
     const top = rankCoachingPriorities(m, 3);
     expect(top[0].pic).toBe('Lan'); // 0% delivery on 3 tasks: red, even with no action
+  });
+});
+
+describe('topDeliveryRates (Coaching chart)', () => {
+  const pic = (id, rate, total, hard = 0, soft = 0) => ({ id, pic: id, delivery: { weightedRate: rate, total, hardTotal: hard, softTotal: soft } });
+  it('TDR-1 skips people below the minimum sample, like the PIC rows do', () => {
+    const list = [pic('vannt3', 0, 0, 1, 0), pic('lybk', 80, 3), pic('hattt4', 0, 1)];
+    expect(topDeliveryRates(list)).toEqual([{ id: 'lybk', pic: 'lybk', rate: 80 }]);
+  });
+  it('TDR-2 skips null rates, sorts high to low, keeps at most n', () => {
+    const list = [pic('a', null, 5), pic('b', 40, 2, 1), pic('c', 90, 0, 2, 2), pic('d', 60, 4)];
+    expect(topDeliveryRates(list).map((r) => r.id)).toEqual(['c', 'd', 'b']);
+    expect(topDeliveryRates(list, 2).map((r) => r.id)).toEqual(['c', 'd']);
   });
 });

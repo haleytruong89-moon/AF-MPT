@@ -61,6 +61,15 @@ export const sampleStatus = (count) => (count >= ACTIVITY_THRESHOLDS.minSamples 
 /** Items rated for Delivery (actions + tasks): the sample used everywhere (CO-3, CO-8). */
 export const deliverySample = (m) => m.delivery.total + m.delivery.hardTotal + m.delivery.softTotal;
 
+/** Coaching chart rows: same rule as the PIC rows (rate shown only with enough samples), high to low. */
+export function topDeliveryRates(picList, n = 8) {
+  return (picList || [])
+    .filter((m) => m.delivery.weightedRate != null && sampleStatus(deliverySample(m)) === 'ok')
+    .sort((a, b) => b.delivery.weightedRate - a.delivery.weightedRate)
+    .slice(0, n)
+    .map((m) => ({ id: m.id, pic: m.pic, rate: m.delivery.weightedRate }));
+}
+
 /** CO-7: 0 days = 100, 7 = 85, 14 = 70, then -5 a day. */
 export function cadenceScore(days) {
   if (days == null) return null;
