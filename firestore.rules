@@ -511,18 +511,22 @@ service cloud.firestore {
 
     // ─────── v2: workstreams ───────
     // Create/delete and set leadUid: Owner or PM of the program. Sub-PM has
-    // no workstream writes in P2. WS dates (start/end) and moving a WS to
+    // no workstream writes except the add-hoc case details (`adhoc`, plus the
+    // version / updatedBy / updatedAt stamps) of their own work stream. WS dates (start/end) and moving a WS to
     // another program are Owner-only (matrix: PM must request -> Owner), so a
     // PM-created WS must have null start/end.
     // version: create = 1, update = +1; updatedBy = caller uid on every write.
     // get(): workspace, members/{me}, project = 3 (read: 3); P2.4 projectIsV2
     // reuses the project get (Owner-only create/update/delete: 2).
-    function wsUpdateOk(wid, pid) {
+    function wsUpdateOk(wid, pid, wsId) {
       let ch = changedKeys();
       // Wave 2 R2: WS weight is Owner-only too. No extra get().
+      // Part 3 R-k: the case's Sub-PM may edit only `adhoc` (+ stamps).
       return isWsOwner(wid)
         || (!ch.hasAny(['programId', 'start', 'end', 'weight'])
-          && isPM(wid, pid, resource.data.get('programId', null)));
+          && isPM(wid, pid, resource.data.get('programId', null)))
+        || (ch.hasOnly(['adhoc', 'version', 'updatedBy', 'updatedAt'])
+          && isLead(wid, pid, wsId));
     }
 
     match /workspaces/{wid}/projects/{pid}/workstreams/{wsId} {
@@ -540,7 +544,7 @@ service cloud.firestore {
 
       // get(): Owner 2, PM 3.
       allow update: if isSmartOSC() && projectIsV2(wid, pid) && pathFieldsOk(wid, pid)
-        && versionBumped() && stampedByMe() && wsUpdateOk(wid, pid);
+        && versionBumped() && stampedByMe() && wsUpdateOk(wid, pid, wsId);
 
       // get(): Owner 2, PM 3.
       allow delete: if isSmartOSC() && projectIsV2(wid, pid) && (
