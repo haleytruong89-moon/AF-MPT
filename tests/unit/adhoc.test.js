@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateCase, isAdhocProgram, adhocReview } from '../../src/adhoc.js';
+import { validateCase, isAdhocProgram, adhocReview, isAdhocCaseProgram, caseChip, caseActivityText, setCase, caseListRows, labelOf, REQUEST_TYPES, canSeeAdhocReview } from '../../src/adhoc.js';
 
 const full = {
   source: 'department', requesterDept: 'HR', requestType: 'data_report', processKey: 'P-01',
@@ -79,5 +79,63 @@ describe('adhocReview', () => {
   });
   it('lists cases to plan for next year', () => {
     expect(r.planNextYear).toEqual([{ wsId: 'w1', name: 'Case 1' }]);
+  });
+});
+
+describe('case UI helpers', () => {
+  const op = { kind: 'operation', programs: [{ id: 'pa', functionKey: 'ADHOC', workstreams: [{ id: 'w1', name: 'C1', tasks: [] }, { id: 'w2', name: 'C2' }] }, { id: 'pb', functionKey: 'P-01', workstreams: [] }] };
+  it('isAdhocCaseProgram: ADHOC program of an Operation project only', () => {
+    expect(isAdhocCaseProgram(op, 'pa')).toBe(true);
+    expect(isAdhocCaseProgram(op, 'pb')).toBe(false);
+    expect(isAdhocCaseProgram(op, 'zz')).toBe(false);
+    expect(isAdhocCaseProgram(op, null)).toBe(false);
+    expect(isAdhocCaseProgram({ ...op, kind: 'change' }, 'pa')).toBe(false);
+  });
+  it('caseChip / caseActivityText / labelOf', () => {
+    expect(caseChip(null)).toBe('Case details missing');
+    expect(caseChip({ requestType: 'nope' })).toBe('Case details missing');
+    expect(caseChip(full)).toBe('Data / report request');
+    expect(caseActivityText('C1', full)).toBe('Case "C1": Data / report request from HR');
+    expect(labelOf(REQUEST_TYPES, undefined)).toBe('Unspecified');
+  });
+  it('setCase changes only adhoc of that work stream; null when gone', () => {
+    const next = setCase(op, 'pa', 'w2', full);
+    expect(next.programs[0].workstreams[1]).toEqual({ id: 'w2', name: 'C2', adhoc: full });
+    expect(next.programs[0].workstreams[0]).toBe(op.programs[0].workstreams[0]);
+    expect(next.programs[1]).toBe(op.programs[1]);
+    expect(setCase(op, 'pa', 'gone', full)).toBeNull();
+    expect(setCase(op, 'pb', 'w1', full)).toBeNull();
+  });
+  it('caseListRows: header + one row per case', () => {
+    const rows = caseListRows({ cases: [{ name: 'C1', adhoc: full, tasks: 2, hours: 3, onTime: 1, late: 0, open: 1 }, { name: 'C2', adhoc: null, tasks: 0, hours: 0, onTime: 0, late: 0, open: 0 }] });
+    expect(rows).toHaveLength(3);
+    expect(rows[1].slice(0, 7)).toEqual(['C1', 'Data / report request', 'HR', 'Department', 'Unforeseen', 'P-01 General ledger, journals & reconciliations', 'No']);
+    expect(rows[2][1]).toBe('Unspecified');
+    expect(rows[2][5]).toBe('Unspecified');
+  });
+});
+
+describe('canSeeAdhocReview (R-p)', () => {
+  const base = {
+    kind: 'operation',
+    programs: [{ id: 'pa', functionKey: 'ADHOC', workstreams: [] }, { id: 'pb', functionKey: 'P-01', workstreams: [] }],
+    __v2: { roles: { programs: { pa: { pmUid: 'P', deputyUid: null }, pb: { pmUid: 'PB', deputyUid: 'DB' } } } },
+  };
+  it('Owner, PM / Deputy of the ADHOC program', () => {
+    expect(canSeeAdhocReview(base, { isOwner: true })).toBe(true);
+    expect(canSeeAdhocReview(base, { uid: 'P' })).toBe(true);
+    const dep = { ...base, __v2: { roles: { programs: { pa: { pmUid: 'P', deputyUid: 'D' } } } } };
+    expect(canSeeAdhocReview(dep, { uid: 'D' })).toBe(true);
+  });
+  it('PM of another program, member, no uid: no', () => {
+    expect(canSeeAdhocReview(base, { uid: 'PB' })).toBe(false);
+    expect(canSeeAdhocReview(base, { uid: 'DB' })).toBe(false);
+    expect(canSeeAdhocReview(base, { uid: 'M' })).toBe(false);
+    expect(canSeeAdhocReview(base, { uid: null })).toBe(false);
+  });
+  it('not Operation, or no ADHOC program: nobody', () => {
+    expect(canSeeAdhocReview({ ...base, kind: 'change' }, { isOwner: true })).toBe(false);
+    expect(canSeeAdhocReview({ ...base, programs: [base.programs[1]] }, { isOwner: true })).toBe(false);
+    expect(canSeeAdhocReview(null, { isOwner: true })).toBe(false);
   });
 });

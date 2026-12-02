@@ -1,7 +1,7 @@
 // Add-hoc cases (plan docs/superpowers/plans/2026-12-02-work-structure-part3-5.md, R-j / R-k).
 // Each work stream of an ADHOC program is one case; its details live in `ws.adhoc`.
 // Lists are code constants (codes stable, labels can change). Pure.
-import { FUNCTIONS } from './workStructure.js';
+import { FUNCTIONS, projectKind } from './workStructure.js';
 import { taskHandInDate } from './coaching.js';
 
 export const REQUEST_SOURCES = [
@@ -76,7 +76,7 @@ const dayOf = (v) => {
  * @param {{programs?: any[]}} project
  * @param {{now?: Date}} [opts]
  */
-export function adhocReview(project, opts = {}) { // eslint-disable-line no-unused-vars
+export function adhocReview(project, opts = {}) { // eslint-disable-line @typescript-eslint/no-unused-vars
   const out = { cases: [], byType: {}, byRequester: {}, byCause: {}, byProcess: {}, planNextYear: [] };
   const bump = (bucket, code, hours) => {
     const b = bucket[code] || (bucket[code] = { cases: 0, hours: 0 });
@@ -108,4 +108,81 @@ export function adhocReview(project, opts = {}) { // eslint-disable-line no-unus
     }
   }
   return out;
+}
+
+// ── UI helpers (Task 2) ──
+
+/** Label of a code in one of the lists; unknown / missing -> 'Unspecified'. */
+export function labelOf(list, code) {
+  return list.find((x) => x.code === code)?.label || 'Unspecified';
+}
+
+/** The work streams of this program are add-hoc cases: an ADHOC program of an Operation project. */
+export function isAdhocCaseProgram(project, programId) {
+  if (projectKind(project) !== 'operation' || programId == null) return false;
+  return isAdhocProgram(arr(project?.programs).find((p) => p.id === programId));
+}
+
+/** Header chip text of a case. */
+export function caseChip(adhoc) {
+  return adhoc && has(REQUEST_TYPES, adhoc.requestType) ? labelOf(REQUEST_TYPES, adhoc.requestType) : 'Case details missing';
+}
+
+/** Activity line of a case save. */
+export function caseActivityText(wsName, adhoc) {
+  return `Case "${wsName}": ${labelOf(REQUEST_TYPES, adhoc?.requestType)} from ${labelOf(REQUESTER_DEPTS, adhoc?.requesterDept)}`;
+}
+
+/** An empty draft (the editor's starting values when the case has no details yet). */
+export function blankCase() {
+  return { source: '', requesterDept: '', requestType: '', processKey: null, cause: '', planNextYear: false, note: '' };
+}
+
+/**
+ * The project with `ws.adhoc` set on work stream wsId of program pgId, or null when that work
+ * stream is gone (the caller passes the latest tree). Only `adhoc` changes.
+ */
+export function setCase(project, pgId, wsId, adhoc) {
+  const pg = arr(project?.programs).find((p) => p.id === pgId);
+  if (!pg || !arr(pg.workstreams).some((w) => w.id === wsId)) return null;
+  return {
+    ...project,
+    programs: project.programs.map((p) => (p.id !== pgId ? p : {
+      ...p, workstreams: p.workstreams.map((w) => (w.id === wsId ? { ...w, adhoc } : w)),
+    })),
+  };
+}
+
+export const processLabel = (key) => {
+  if (key == null || key === UNSPECIFIED) return 'Unspecified';
+  const fn = FUNCTIONS.find((x) => x.key === key);
+  return fn ? `${fn.key} ${fn.label}` : key;
+};
+
+/** Case list rows for the Excel export (header first). */
+export function caseListRows(review) {
+  const head = ['Case', 'Request type', 'Requesting dept', 'Source', 'Cause', 'Process', 'Plan next year', 'Tasks', 'Est. hours', 'On time', 'Late', 'Open', 'Note'];
+  const rows = arr(review?.cases).map((c) => {
+    const a = c.adhoc || {};
+    return [
+      c.name || '', labelOf(REQUEST_TYPES, a.requestType), labelOf(REQUESTER_DEPTS, a.requesterDept), labelOf(REQUEST_SOURCES, a.source),
+      labelOf(CAUSES, a.cause), processLabel(a.processKey), a.planNextYear ? 'Yes' : 'No',
+      c.tasks, c.hours, c.onTime, c.late, c.open, a.note || '',
+    ];
+  });
+  return [head, ...rows];
+}
+
+/**
+ * R-p: "Add-hoc review…" in the project menu: an Operation project with an ADHOC program, for the
+ * Owner or the PM / Deputy of such a program (v2 roles). The caller excludes View as.
+ */
+export function canSeeAdhocReview(project, { isOwner = false, uid = null } = {}) {
+  if (!project || projectKind(project) !== 'operation') return false;
+  const adhoc = arr(project.programs).filter(isAdhocProgram);
+  if (!adhoc.length) return false;
+  if (isOwner) return true;
+  if (!uid) return false;
+  const progs = project.__v2?.roles?.programs || {};
+  return adhoc.some((pg) => progs[pg.id]?.pmUid === uid || progs[pg.id]?.deputyUid === uid);
 }
