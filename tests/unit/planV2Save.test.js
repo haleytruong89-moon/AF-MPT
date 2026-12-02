@@ -1041,3 +1041,25 @@ describe('planV2Save metaBase (W2 B2)', () => {
     expect(planV2Save(loaded, treeOf(loaded), ctx()).metaBase).toBeUndefined();
   });
 });
+
+describe('planV2Save add-hoc case details (Part 3 R-k)', () => {
+  it("a Sub-PM's adhoc-only change -> one ws update whose changed keys are only adhoc", () => {
+    const loaded = makeLoaded();
+    const tree = treeOf(loaded);
+    const ws = tree.programs[0].workstreams.find((w) => w.id === 'w3');
+    ws.adhoc = { source: 'bod', requesterDept: 'HR', requestType: 'data_report', processKey: null, cause: 'unforeseen', planNextYear: false, note: '' };
+    const r = planV2Save(loaded, tree, ctx({ uid: 'uidLead' }));
+    expect(r.refused).toBeNull();
+    expect(r.metaPatch).toBeNull();
+    const ops = allOps(r);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ kind: 'workstreams', op: 'update', id: 'w3', expectVersion: 3 });
+    // The executor tx.set()s the full doc; rules changedKeys() = diff vs the stored doc,
+    // so only keys whose value differs count (stamps are added by the executor).
+    const stored = loaded.docs.workstreams.get('w3').data;
+    const changed = Object.keys({ ...stored, ...ops[0].data })
+      .filter((k) => !['version', 'updatedBy', 'updatedAt'].includes(k))
+      .filter((k) => JSON.stringify(stored[k]) !== JSON.stringify(ops[0].data[k]));
+    expect(changed).toEqual(['adhoc']);
+  });
+});

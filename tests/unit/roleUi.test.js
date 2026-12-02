@@ -18,7 +18,8 @@ const project = {
     { id: 'p2', name: 'Reporting', workstreams: [{ id: 'w2', name: 'Monthly pack' }] },
   ],
 };
-const ALL_TRUE = { programEdit: true, wsAdd: true, wsEdit: true, wsDates: true, wsDelete: true, taskAdd: true, taskEdit: true, wsMove: true, taskMove: true };
+// caseEdit is false unless adhocCase is given (Part 3 R-k).
+const ALL_TRUE = { programEdit: true, wsAdd: true, wsEdit: true, wsDates: true, wsDelete: true, taskAdd: true, taskEdit: true, wsMove: true, taskMove: true, caseEdit: false };
 const ALL_FALSE = Object.fromEntries(Object.keys(ALL_TRUE).map((k) => [k, false]));
 const caps = (uid, over = {}) => uiCaps({ isOwner: false, isV2: true, roles, uid, programId: 'p1', wsId: 'w1', ...over });
 
@@ -345,5 +346,35 @@ describe('W3-A2 capability helpers', () => {
   });
   it('actionDeleteMode now resolves the ws through the related task', () => {
     expect(actionDeleteMode({ ...v2, uid: 'L', action: { relatedTaskId: 'tA', status: 'Pending' } })).toBe('cancel');
+  });
+});
+
+describe('uiCaps caseEdit (add-hoc case details, Part 3 R-k)', () => {
+  const ce = (uid, over = {}) => caps(uid, { adhocCase: true, ...over }).caseEdit;
+  it('Owner (and v1) may edit an add-hoc case', () => {
+    expect(ce('O', { isOwner: true })).toBe(true);
+    expect(ce('V', { isV2: false })).toBe(true);
+  });
+  it('PM and Deputy of the program', () => {
+    expect(ce('P')).toBe(true);
+    expect(ce('D')).toBe(true);
+  });
+  it('Sub-PM of this work stream, not of another one', () => {
+    expect(ce('L')).toBe(true);
+    expect(ce('L2')).toBe(false);
+    expect(ce('L', { programId: 'p2', wsId: 'w2' })).toBe(false);
+  });
+  it('member / viewer / PM of another program: no', () => {
+    expect(ce('A')).toBe(false);
+    expect(ce('V')).toBe(false);
+    expect(ce('P2')).toBe(false);
+  });
+  it('not an add-hoc case: nobody, Owner included', () => {
+    expect(caps('O', { isOwner: true }).caseEdit).toBe(false);
+    expect(caps('P').caseEdit).toBe(false);
+    expect(caps('L').caseEdit).toBe(false);
+  });
+  it('Sub-PM keeps no other ws writes', () => {
+    expect(caps('L', { adhocCase: true })).toEqual({ ...ALL_FALSE, taskAdd: true, taskEdit: true, caseEdit: true });
   });
 });

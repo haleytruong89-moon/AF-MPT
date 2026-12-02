@@ -48,10 +48,13 @@ const isLeadOf = (roles, wsId, programId, uid) => {
  *  - wsDates: ws start / end and moving a ws to another program are Owner-only
  *    (wsUpdateOk); a PM-created ws must have null dates.
  *  - taskAdd / taskEdit: PM / Deputy of the program or Sub-PM of the ws.
+ *  - caseEdit (Part 3 R-k): add-hoc case details (`ws.adhoc`); only when adhocCase (the ws is
+ *    under an ADHOC program of an Operation project, decided by the caller): Owner, PM /
+ *    Deputy of the program, or Sub-PM of that ws (rules wsUpdateOk adhoc branch).
  */
-export function uiCaps({ isOwner, isV2, roles, uid, programId, wsId }) {
+export function uiCaps({ isOwner, isV2, roles, uid, programId, wsId, adhocCase = false }) {
   if (isOwner || !isV2) {
-    return { programEdit: true, wsAdd: true, wsEdit: true, wsDates: true, wsDelete: true, taskAdd: true, taskEdit: true, wsMove: true, taskMove: true };
+    return { programEdit: true, wsAdd: true, wsEdit: true, wsDates: true, wsDelete: true, taskAdd: true, taskEdit: true, wsMove: true, taskMove: true, caseEdit: !!adhocCase };
   }
   const pm = isPmOf(roles, programId, uid);
   const lead = isLeadOf(roles, wsId, programId, uid);
@@ -65,6 +68,7 @@ export function uiCaps({ isOwner, isV2, roles, uid, programId, wsId }) {
     taskEdit: pm || lead,
     wsMove: false, // Ruling W2-20: wsUpdateOk refuses programId changes for non-Owners
     taskMove: pm, // a Sub-PM may not change a task's workstreamId (taskLeadOk)
+    caseEdit: !!adhocCase && (pm || lead),
   };
 }
 

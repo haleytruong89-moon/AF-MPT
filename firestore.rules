@@ -511,18 +511,45 @@ service cloud.firestore {
 
     // ─────── v2: workstreams ───────
     // Create/delete and set leadUid: Owner or PM of the program. Sub-PM has
-    // no workstream writes in P2. WS dates (start/end) and moving a WS to
+    // no workstream writes except the add-hoc case details (`adhoc`, plus the
+    // version / updatedBy / updatedAt stamps) of their own work stream. WS dates (start/end) and moving a WS to
     // another program are Owner-only (matrix: PM must request -> Owner), so a
     // PM-created WS must have null start/end.
     // version: create = 1, update = +1; updatedBy = caller uid on every write.
     // get(): workspace, members/{me}, project = 3 (read: 3); P2.4 projectIsV2
-    // reuses the project get (Owner-only create/update/delete: 2).
-    function wsUpdateOk(wid, pid) {
+    // reuses the project get (Owner-only create/update/delete: 2). The Sub-PM
+    // add-hoc branch reads workspace, members/{me}, project (shared with
+    // projectIsV2) and the ws doc (isLead) = 4 distinct documents.
+    function wsUpdateOk(wid, pid, wsId) {
       let ch = changedKeys();
       // Wave 2 R2: WS weight is Owner-only too. No extra get().
+      // Part 3 R-k (review I1): the case's Sub-PM may edit only `adhoc` (+ stamps),
+      // `adhoc` must actually change, the ws's program must be the ADHOC program
+      // (programMeta.<programId>.functionKey on the project doc, same get as
+      // projectIsV2) and the value must be a bounded case map (or null).
       return isWsOwner(wid)
         || (!ch.hasAny(['programId', 'start', 'end', 'weight'])
-          && isPM(wid, pid, resource.data.get('programId', null)));
+          && isPM(wid, pid, resource.data.get('programId', null)))
+        || (ch.hasAny(['adhoc'])
+          && ch.hasOnly(['adhoc', 'version', 'updatedBy', 'updatedAt'])
+          && adhocProgramOf(wid, pid, resource.data.get('programId', ''))
+          && adhocValueOk(request.resource.data.get('adhoc', null))
+          && isLead(wid, pid, wsId));
+    }
+
+    // Part 3: the program prg of the project is the Add-hoc program. Reuses the project get.
+    function adhocProgramOf(wid, pid, prg) {
+      return prg is string
+        && v2Project(wid, pid).get('programMeta', {}).get(prg, {}).get('functionKey', null) == 'ADHOC';
+    }
+
+    // Part 3: a case value is null, or a map of the known keys; note null / absent or a string <= 2000.
+    function adhocValueOk(a) {
+      return a == null
+        || (a is map
+          && a.keys().hasOnly(['source', 'requesterDept', 'requestType', 'processKey', 'cause', 'planNextYear', 'note'])
+          && (a.get('note', null) == null
+            || (a.note is string && a.note.size() <= 2000)));
     }
 
     match /workspaces/{wid}/projects/{pid}/workstreams/{wsId} {
@@ -540,7 +567,7 @@ service cloud.firestore {
 
       // get(): Owner 2, PM 3.
       allow update: if isSmartOSC() && projectIsV2(wid, pid) && pathFieldsOk(wid, pid)
-        && versionBumped() && stampedByMe() && wsUpdateOk(wid, pid);
+        && versionBumped() && stampedByMe() && wsUpdateOk(wid, pid, wsId);
 
       // get(): Owner 2, PM 3.
       allow delete: if isSmartOSC() && projectIsV2(wid, pid) && (
