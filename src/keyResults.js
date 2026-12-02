@@ -83,3 +83,15 @@ export function sharesValid(shares) {
   const sum = vals.reduce((a, b) => a + b, 0);
   return Math.abs(sum - 100) <= 0.01;
 }
+
+/**
+ * Status an Owner save writes. The form's status wins only when the form changed it
+ * (formStatus !== baseStatus, the status the form was loaded with); otherwise the server's
+ * status is kept, so a KR owner's newer status is not overwritten. baseStatus undefined =
+ * no base known: the form's status is written. Statuses compare with null for missing.
+ */
+export function mergeKrStatus(serverStatus, formStatus, baseStatus) {
+  const norm = (s) => (s == null ? null : s);
+  if (baseStatus === undefined) return norm(formStatus);
+  return norm(formStatus) !== norm(baseStatus) ? norm(formStatus) : norm(serverStatus);
+}

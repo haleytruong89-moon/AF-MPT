@@ -4,6 +4,7 @@
 // The split is Owner only. Every write bumps `version` and stamps `updatedBy` (rules check both).
 import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { mergeKrStatus } from './keyResults.js';
 
 const WORKSPACE = 'main';
 type Data = Record<string, unknown>;
@@ -41,8 +42,10 @@ export async function loadKeyResults(year: number): Promise<KR[]> {
 /**
  * Owner: create or update a KR. Check-ins are kept from the server copy (a KR owner may have
  * added one since the form opened); the version is bumped from the server copy.
+ * baseStatus = the status the form was loaded with: the server's status is kept unless the
+ * form changed it (a KR owner may have set a newer one). Omitted = write kr.status.
  */
-export async function saveKeyResult(kr: KR): Promise<void> {
+export async function saveKeyResult(kr: KR, opts: { baseStatus?: KRStatus } = {}): Promise<void> {
   const uid = myUid();
   await runTransaction(db, async (tx) => {
     const ref = krRef(kr.id);
@@ -57,6 +60,7 @@ export async function saveKeyResult(kr: KR): Promise<void> {
     if (cur.exists()) {
       const old = cur.data();
       data.checkIns = Array.isArray(old.checkIns) ? old.checkIns : [];
+      data.status = mergeKrStatus(old.status as KRStatus | undefined, kr.status, opts.baseStatus);
       data.createdAt = old.createdAt ?? null;
       data.createdBy = old.createdBy ?? null;
       data.version = (typeof old.version === 'number' ? old.version : 0) + 1;

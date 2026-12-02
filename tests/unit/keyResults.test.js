@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateKR, krProgress, sharesValid, latestCheckIn, newKrId } from '../../src/keyResults.js';
+import { validateKR, krProgress, sharesValid, latestCheckIn, newKrId, mergeKrStatus } from '../../src/keyResults.js';
 
 const ci = (date, value, byUid = 'u1') => ({ id: `c_${date}`, date, value, note: '', byUid });
 const kr = (over = {}) => ({
@@ -75,5 +75,21 @@ describe('newKrId', () => {
   it('kr_ prefix, stable format', () => {
     expect(newKrId(0, () => 0)).toBe('kr_00000');
     expect(newKrId()).toMatch(/^kr_[0-9a-z]+$/);
+  });
+});
+
+describe('mergeKrStatus', () => {
+  it('keeps the server status when the form did not change it', () => {
+    expect(mergeKrStatus('at_risk', 'on_track', 'on_track')).toBe('at_risk');
+    expect(mergeKrStatus('off_track', null, null)).toBe('off_track');
+    expect(mergeKrStatus(undefined, null, undefined)).toBe(null);
+  });
+  it('writes the form status when the form changed it', () => {
+    expect(mergeKrStatus('at_risk', 'off_track', 'on_track')).toBe('off_track');
+    expect(mergeKrStatus('at_risk', null, 'on_track')).toBe(null);
+    expect(mergeKrStatus(undefined, 'on_track', null)).toBe('on_track');
+  });
+  it('no base known: the form status is written', () => {
+    expect(mergeKrStatus('at_risk', 'on_track', undefined)).toBe('on_track');
   });
 });

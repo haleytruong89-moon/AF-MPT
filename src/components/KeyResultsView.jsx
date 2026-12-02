@@ -45,7 +45,7 @@ function draftOf(kr) {
   return {
     id: kr.id, year: String(kr.year), name: kr.name || '', ownerUid: kr.ownerUid || '', unit: kr.unit || '',
     baseline: String(kr.baseline ?? ''), target: String(kr.target ?? ''), direction: kr.direction === 'down' ? 'down' : 'up',
-    status: kr.status || '', functionKeys: Array.isArray(kr.functionKeys) ? kr.functionKeys : [],
+    status: kr.status || '', baseStatus: kr.status ?? null, functionKeys: Array.isArray(kr.functionKeys) ? kr.functionKeys : [],
     workstreamIds: Array.isArray(kr.workstreamIds) ? kr.workstreamIds : [],
     creditPool: String(kr.creditPool ?? 0), outcome: kr.outcome ?? null, archived: kr.archived === true,
   };
@@ -126,17 +126,17 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
   const saveDraft = async () => {
     if (!draft || draftError) return;
     const kr = krOf(draft, draft.id || newKrId(), existing?.checkIns || []);
-    const ok = await run(() => saveKeyResult(kr), draft.id ? 'Key result saved' : 'Key result created');
+    const ok = await run(() => saveKeyResult(kr, draft.id ? { baseStatus: draft.baseStatus } : {}), draft.id ? 'Key result saved' : 'Key result created');
     if (ok) setDraft(null);
   };
 
-  const setOutcome = (kr, outcome) => run(() => saveKeyResult({ ...kr, outcome: outcome || null }), 'Outcome saved');
+  const setOutcome = (kr, outcome) => run(() => saveKeyResult({ ...kr, outcome: outcome || null }, { baseStatus: kr.status ?? null }), 'Outcome saved');
   const toggleArchive = async (kr) => {
     if (!kr.archived && dialogs?.confirm) {
       const ok = await dialogs.confirm({ title: `Archive "${kr.name}"?`, message: 'It is hidden from members. You can unarchive it later.', okLabel: 'Archive' });
       if (!ok) return;
     }
-    await run(() => saveKeyResult({ ...kr, archived: !kr.archived }), kr.archived ? 'Key result unarchived' : 'Key result archived');
+    await run(() => saveKeyResult({ ...kr, archived: !kr.archived }, { baseStatus: kr.status ?? null }), kr.archived ? 'Key result unarchived' : 'Key result archived');
   };
 
   const ciValue = checkIn ? toNum(checkIn.value) : NaN;
