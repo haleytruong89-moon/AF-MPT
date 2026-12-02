@@ -28,6 +28,7 @@ describe('wave 2 scope', () => {
     expect(['outline', 'mindmap', 'gantt', 'dashboard', 'actions', 'decisions', 'raid'].every(scopeAppliesTo)).toBe(true);
     expect(['my-work', 'portfolio', 'team-overview', 'credit-report', 'activity'].some(scopeAppliesTo)).toBe(false);
     expect(isCrossProjectView('my-work')).toBe(true);
+    expect(isCrossProjectView('key-results')).toBe(true);
     expect(isCrossProjectView('outline')).toBe(false);
   });
   it('SC-2 a stale scope id reads as all', () => {

@@ -14,7 +14,7 @@ export function scopeAppliesTo(view) {
 }
 
 /** Tabs that show every project at once: no project selector, no scope, no project numbers. */
-const CROSS = new Set(['my-work', 'portfolio', 'team-overview', 'credit-report', 'activity']);
+const CROSS = new Set(['my-work', 'portfolio', 'team-overview', 'key-results', 'credit-report', 'activity']);
 export function isCrossProjectView(view) {
   return CROSS.has(view);
 }

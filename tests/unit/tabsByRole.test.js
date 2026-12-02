@@ -27,13 +27,13 @@ describe('uiTier', () => {
 describe('tabsFor', () => {
   const ids = (tier) => tabsFor(tier).map((t) => t.id);
   it('owner', () => {
-    expect(ids('owner')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'portfolio', 'dashboard', 'team-overview', 'briefing', 'credit-report', 'activity']);
+    expect(ids('owner')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'portfolio', 'dashboard', 'team-overview', 'key-results', 'briefing', 'credit-report', 'activity']);
   });
   it('manager', () => {
-    expect(ids('manager')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'dashboard', 'briefing']);
+    expect(ids('manager')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'dashboard', 'briefing', 'key-results']);
   });
   it('member', () => {
-    expect(ids('member')).toEqual(['my-work', 'plan', 'actions', 'decisions', 'raid', 'dashboard']);
+    expect(ids('member')).toEqual(['my-work', 'plan', 'actions', 'decisions', 'raid', 'dashboard', 'key-results']);
   });
   it('no aggregation for anyone, groups increase', () => {
     for (const tier of ['owner', 'manager', 'member']) {
@@ -54,6 +54,10 @@ describe('canSeeView', () => {
     expect(canSeeView('manager', 'portfolio')).toBe(false);
     expect(canSeeView('owner', 'aggregation')).toBe(false);
     expect(canSeeView('owner', 'briefing')).toBe(false);
+  });
+  it('Key Results is visible to every tier', () => {
+    for (const tier of ['owner', 'manager', 'member']) expect(canSeeView(tier, 'key-results')).toBe(true);
+    expect(landingFor({ tier: 'member', override: 'key-results' }).view).toBe('key-results');
   });
 });
 

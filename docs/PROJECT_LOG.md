@@ -10,7 +10,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Trạng thái hiện tại (02/12/2026)
 
-- Production: `main` @ `79f4f8a` (#95). Rules production: ruleset `9390d51d…` (main @ `20ca42a`, 01/12 09:25).
+- Production: `main` @ `ada2d68` (#96, #97). Rules production: ruleset `29c50915…` (main @ `86b81af`, 02/12 14:20).
 - Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
 - Kiểm tra tự động trên nhánh mới nhất (`feat/work-structure-i`): 1174 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI.
 
@@ -26,7 +26,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 | Credit theo năm (G2–G5), chốt sổ năm, Effort, My record | ✅ Production | HOD: nâng pool CRP / MA / UBO, khóa trọng số, rồi chốt 2026 |
 | Cấu trúc công việc phần 1 (Kind / Year, Function, lazy-load project đã đóng, sidebar CHANGE / OPERATION) | ✅ Production (#91–#93) | HOD chạy checklist phần 1 |
 | Phần 2 (task định kỳ, Generate quarter, Est. hours, roll-forward) | ✅ Production (#94, #95) | HOD chạy checklist phần 2 |
-| Phần 3 — vụ Add-hoc | 🟡 Code xong, PR #96 chờ merge | Publish rules F sau merge |
+| Phần 3 — vụ Add-hoc | ✅ Production (#96), rules publish 02/12 14:20 | HOD chạy checklist phần 3–5 |
 | Phần 4 — Key Results + chia credit KR | 🟡 Code xong (nhánh G, H) | Mở PR lần lượt; rules G publish trước khi deploy H |
 | Phần 5 — tải theo giờ / công suất | 🟡 Code xong (nhánh I) | Mở PR sau H |
 | Phần 6 — portal dịch vụ, BOD nhiều workspace | ⏸ Chờ hạ tầng công ty (GitLab / data warehouse) | — |
@@ -52,7 +52,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Tiếp theo
 
-1. HOD merge #96 → em publish rules F (lưu bản `9390d51d…` để hoàn tác) → mở PR G.
+1. ~~#96 merge + publish rules F~~ (02/12 14:20). PR G mở → CI xanh → HOD merge.
 2. G merge → publish rules G → mở PR H → mở PR I.
 3. HOD làm các mục 2–5 ở "Điều kiện onboard" → onboard.
 4. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
@@ -65,6 +65,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 02/12/2026 14:20: #96 (Add-hoc) merged, rules F publish (ruleset `29c50915…`, hoàn tác về `9390d51d…`). PR G mở.
 - 02/12/2026: tạo file này; cập nhật trạng thái + mức độ hoàn thiện. Phần 3–5 code xong (F #96 mở; G, H, I trên nhánh, mở lần lượt).
 - 01/12/2026: phần 2 merged (#94, #95); phần 1 merged (#91–#93), rules `kind` / `year` publish 09:25.
 - Trước 01/12: xem "Current Status" trong `CLAUDE.md` (lịch sử chi tiết từ 14/10).
