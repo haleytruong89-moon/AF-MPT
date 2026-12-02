@@ -15389,9 +15389,10 @@ export default function App() {
               {view === 'credit-report' && isOwner && !holdAll && (
                 <CreditReportView projects={projects} ensureAllLoaded={ensureAllLoaded} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
               )}
-              {view === 'key-results' && (
+              {view === 'key-results' && !(holdAll && isOwner) && (
                 <KeyResultsView isOwner={isOwner && !impersonatingAs} readOnly={!!impersonatingAs} uid={authUser?.uid || null}
-                  people={recurringPeople} directory={dirEntries} showToast={showToast} dialogs={dialogs} />
+                  people={recurringPeople} directory={dirEntries} showToast={showToast} dialogs={dialogs}
+                  projects={isOwner && !impersonatingAs ? projects : null} ensureAllLoaded={isOwner && !impersonatingAs ? ensureAllLoaded : null} />
               )}
               {view === 'credit-report' && !isOwner && (
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: TOK.muted, fontSize: 13 }}>

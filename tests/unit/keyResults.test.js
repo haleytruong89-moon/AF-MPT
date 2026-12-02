@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateKR, krProgress, sharesValid, latestCheckIn, newKrId, mergeKrStatus, checkInDateError, checkInMaxDate, voidCheckInList } from '../../src/keyResults.js';
+import { validateKR, krProgress, sharesValid, latestCheckIn, newKrId, mergeKrStatus, checkInDateError, checkInMaxDate, voidCheckInList, suggestSplit, roundShares, krCp } from '../../src/keyResults.js';
 
 const ci = (date, value, byUid = 'u1') => ({ id: `c_${date}`, date, value, note: '', byUid });
 const kr = (over = {}) => ({
@@ -119,5 +119,88 @@ describe('fix wave: voided check-ins and date bounds', () => {
     expect(list[1].voided).toBeUndefined();
     expect(voidCheckInList(out, 'x')).toBeNull();
     expect(voidCheckInList(list, 'nope')).toBeNull();
+  });
+});
+
+describe('suggestSplit (Task 5)', () => {
+  const uids = { An: 'uA', Binh: 'uB', Chi: 'uC' };
+  const uidOf = (n) => uids[n] || null;
+  const task = (id, pic, over = {}) => ({ id, name: `Task ${id}`, pic, status: 'Completed', ...over });
+  const opProject = (tasks, over = {}) => ({
+    id: 'op27', name: 'AF 2027 Operation', kind: 'operation', year: 2027,
+    programs: [
+      { id: 'pg1', name: 'GL', functionKey: 'P-01', workstreams: [{ id: 'ws1', name: 'Close', tasks }] },
+      { id: 'pg2', name: 'Tax', functionKey: 'P-02', workstreams: [{ id: 'ws2', name: 'VAT', tasks: [task('x', 'Chi', { estHours: 50 })] }] },
+    ],
+    ...over,
+  });
+  const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+
+  it('hours 6 and 2 -> 75 / 25', () => {
+    const r = suggestSplit(kr(), { op27: opProject([task('t1', 'An', { estHours: 6 }), task('t2', 'Binh', { estHours: 2 })]) }, { uidOf });
+    expect(r.reason).toBeNull();
+    expect(r.shares).toEqual({ uA: 75, uB: 25 });
+    expect(r.basis.map((b) => [b.taskId, b.weight])).toEqual([['t1', 6], ['t2', 2]]);
+  });
+
+  it('a task with contributors uses creditSharesOf; missing hours weigh 1', () => {
+    const t = task('t1', 'An', { creditShares: { An: 70, Binh: 30 } });
+    const r = suggestSplit(kr(), [opProject([t, task('t2', 'Binh')])], { uidOf });
+    // weights: An 0.7, Binh 0.3 + 1 = 1.3 of 2
+    expect(r.shares).toEqual({ uA: 35, uB: 65 });
+    expect(r.basis[0].people).toEqual({ uA: 70, uB: 30 });
+  });
+
+  it('no qualifying task -> empty shares with the reason', () => {
+    const open = task('t1', 'An', { status: 'In Progress', estHours: 4 });
+    const projects = [
+      opProject([open]),
+      opProject([task('t2', 'An')], { id: 'op26', year: 2026 }),
+      opProject([task('t3', 'An')], { id: 'chg', kind: 'change' }),
+      opProject([task('t4', 'An')], { id: 'del', deletedAt: '2027-01-01' }),
+    ];
+    expect(suggestSplit(kr(), projects, { uidOf })).toEqual({ shares: {}, basis: [], unmapped: [], reason: 'no-tasks' });
+  });
+
+  it('workstreamIds are honoured when set; other functions are not counted', () => {
+    const r = suggestSplit(kr({ functionKeys: [], workstreamIds: ['ws2'] }), [opProject([task('t1', 'An')])], { uidOf });
+    expect(r.shares).toEqual({ uC: 100 });
+  });
+
+  it('people without a uid are listed as unmapped and excluded', () => {
+    const r = suggestSplit(kr(), [opProject([task('t1', 'An', { estHours: 3 }), task('t2', 'Ghost', { estHours: 1 })])], { uidOf });
+    expect(r.shares).toEqual({ uA: 100 });
+    expect(r.unmapped).toEqual([{ name: 'Ghost', weight: 1 }]);
+    const only = suggestSplit(kr(), [opProject([task('t2', 'Ghost')])], { uidOf });
+    expect(only.reason).toBe('unmapped');
+    expect(only.shares).toEqual({});
+  });
+
+  it('two names of one person (same uid) add up', () => {
+    const r = suggestSplit(kr(), [opProject([task('t1', 'An'), task('t2', 'an.alias')])], { uidOf: (n) => (n === 'an.alias' ? 'uA' : uidOf(n)) });
+    expect(r.shares).toEqual({ uA: 100 });
+  });
+
+  it('rounding to 0.1 sums to exactly 100 (thirds, sevenths)', () => {
+    const three = suggestSplit(kr(), [opProject([task('t1', 'An'), task('t2', 'Binh'), task('t3', 'Chi')])], { uidOf });
+    expect(three.shares).toEqual({ uA: 33.4, uB: 33.3, uC: 33.3 });
+    expect(Math.round(sum(three.shares) * 10)).toBe(1000);
+    const w = { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1, g: 1 };
+    const s7 = roundShares(w);
+    expect(Math.round(sum(s7) * 10)).toBe(1000);
+    expect(sharesValid(s7)).toBe(true);
+    expect(Object.values(s7).every((v) => Number.isInteger(Math.round(v * 10)) && Math.abs(v * 10 - Math.round(v * 10)) < 1e-9)).toBe(true);
+  });
+
+  it('roundShares ignores zero / bad weights and never returns NaN', () => {
+    expect(roundShares({})).toEqual({});
+    expect(roundShares({ a: 0, b: NaN })).toEqual({});
+    expect(roundShares({ a: 2, b: 0 })).toEqual({ a: 100 });
+  });
+
+  it('krCp = pool x pct / 100, 1 decimal', () => {
+    expect(krCp(20, 33.3)).toBe(6.7);
+    expect(krCp(20, 75)).toBe(15);
+    expect(krCp(0, 50)).toBe(0);
   });
 });
