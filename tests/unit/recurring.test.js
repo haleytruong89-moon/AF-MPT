@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   FREQUENCIES, periodEnd, periodLabel, addWorkingDays, dueDate, validateTemplate,
   periodsDueInQuarter, generateQuarter, remapTemplates, describeRule, diffTemplates, appendGenerated, generationInputs,
-  recurringTaskId, nothingToCreateText, previewChecks,
+  recurringTaskId, nothingToCreateText, previewChecks, rollForwardPatch,
 } from '../../src/recurring.js';
 
 const md = (monthsAfter, day) => ({ type: 'monthDay', monthsAfter, day });
@@ -275,5 +275,29 @@ describe('previewChecks (review I2, M5, M8)', () => {
     expect(r.nonMemberUids).toEqual(['u1']);
     expect([...r.sameName]).toEqual(['a']);
     expect([...r.outsideWs].sort()).toEqual(['b', 'c']);
+  });
+});
+
+describe('rollForwardPatch', () => {
+  const idMap = { programs: { p1: 'P1n' }, workstreams: { w1: 'W1n' } };
+  const ids = (k) => `${k}_x`;
+  it('operation with a valid year: next year, pool 0, templates remapped', () => {
+    const src = { kind: 'operation', year: 2026, creditPoints: 500, recurring: [tpl(), tpl({ id: 'r2', workstreamId: 'w9' })] };
+    const p = rollForwardPatch(src, { idMap, idOf: ids });
+    expect(p).toMatchObject({ kind: 'operation', year: 2027, creditPoints: 0 });
+    expect(p.recurring).toHaveLength(1);
+    expect(p.recurring[0]).toMatchObject({ id: 'rt_x', programId: 'P1n', workstreamId: 'W1n', name: 'VAT return' });
+  });
+  it('operation without templates: no recurring field', () => {
+    expect(rollForwardPatch({ kind: 'operation', year: '2026' }, { idMap, idOf: ids })).toEqual({ kind: 'operation', year: 2027, creditPoints: 0 });
+  });
+  it('change / missing kind: empty patch', () => {
+    expect(rollForwardPatch({ kind: 'change', year: 2026 }, { idMap, idOf: ids })).toEqual({});
+    expect(rollForwardPatch({ year: 2026 }, { idMap, idOf: ids })).toEqual({});
+    expect(rollForwardPatch(null, { idMap, idOf: ids })).toEqual({});
+  });
+  it('operation without a valid year: kind only', () => {
+    expect(rollForwardPatch({ kind: 'operation', recurring: [tpl()] }, { idMap, idOf: ids })).toEqual({ kind: 'operation' });
+    expect(rollForwardPatch({ kind: 'operation', year: 'abc' }, { idMap, idOf: ids })).toEqual({ kind: 'operation' });
   });
 });

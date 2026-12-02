@@ -44,4 +44,14 @@ describe('G4 project lifecycle', () => {
       { kind: 'deputy', programId: 'pg_1', toUid: 'u_dep' },
     ]);
   });
+  it('PL-4 copy structure keeps functionKey and returns idMap', () => {
+    let n = 0;
+    const idOf = (k) => `${k}_${++n}`;
+    const src = { programs: [{ ...project.programs[0], functionKey: 'P-07' }, project.programs[1]] };
+    const { programs, idMap } = copyStructure(src, { idOf });
+    expect(programs[0].functionKey).toBe('P-07');
+    expect('functionKey' in programs[1]).toBe(false);
+    expect(programs[0].workstreams[0].tasks).toEqual([]);
+    expect(idMap).toEqual({ programs: { g1: 'pg_1', g2: 'pg_4' }, workstreams: { w1: 'ws_2', w2: 'ws_3' } });
+  });
 });

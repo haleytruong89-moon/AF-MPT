@@ -63,7 +63,7 @@ import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutco
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
 import { RecurringModal } from './components/RecurringModal';
-import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText } from './recurring.js';
+import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
 import { taskUrl, parseDeepLink } from './deepLink';
 import { RolePicker } from './components/RolePicker';
@@ -14830,7 +14830,9 @@ export default function App() {
     if (sourceId && !projectsRef.current[sourceId]) await ensureLoaded([sourceId]);
     if (sourceId && !projectsRef.current[sourceId]) { showToast(`Couldn't load ${meta?.names?.[sourceId] || 'the source project'}. Try again.`); return; }
     const src = sourceId ? projectsRef.current[sourceId] : null;
-    const copied = src ? copyStructure(src, { idOf: (k) => uid(k), roles: src.__v2?.roles || null }) : { programs: [], roleMoves: [] };
+    const copied = src ? copyStructure(src, { idOf: (k) => uid(k), roles: src.__v2?.roles || null }) : { programs: [], roleMoves: [], idMap: null };
+    // Task 5: an Operation source rolls forward (kind, year + 1, pool 0, recurring templates on the new ids).
+    const roll = src ? rollForwardPatch(src, { idMap: copied.idMap, idOf: (k) => uid(k) }) : {};
     const p = {
       id: uid('proj'),
       name: name.trim(),
@@ -14841,6 +14843,7 @@ export default function App() {
       projectLeadShare: src && typeof src.projectLeadShare === 'number' ? src.projectLeadShare : 10,
       ...(src?.projectLead ? { projectLead: src.projectLead } : {}),
       contributorRegistry: src?.contributorRegistry || DEFAULT_DEPARTMENTS.map((nm) => ({ name: nm })),
+      ...roll,
     };
     const created = await createProjectStore(p);
     if (!created.project) { showToast(createProjectMessage(created)); return; }
@@ -14868,6 +14871,12 @@ export default function App() {
     }
     showToast(created.status !== 'ok' ? createProjectMessage(created)
       : roleFails ? `Created “${p.name}”; ${roleFails} role(s) not copied: set them in Roles….` : `Created project “${p.name}”`);
+    // Task 5: offer Q1 of the new year; it opens the preview (nothing is written until Create there).
+    const made = projectsRef.current[p.id];
+    if (created.status === 'ok' && Array.isArray(made?.recurring) && made.recurring.length && isValidYear(made.year)) {
+      const ok = await dialogs.confirm({ title: 'Create Q1 tasks?', message: `Create Q1 ${made.year} tasks from the recurring templates now? You can also do it later from ⋯ → Recurring tasks…`, okLabel: 'Preview in Recurring tasks' });
+      if (ok && currentIdRef.current === p.id) setShowRecurring({ quarter: 'Q1' });
+    }
   };
 
   const handleFileImport = async (file) => {
@@ -15512,6 +15521,7 @@ export default function App() {
         {showRecurring && project?.__v2 && isOwner && !impersonatingAs && projectKind(project) === 'operation' && !isClosedProject(project) && (
           <RecurringModal Modal={Modal} project={project} people={recurringPeople} dialogs={dialogs} idOf={uid}
             memberUids={[...v2MemberUidsNow(project.id), ...(project.__v2.roles?.ownerUids || [])]}
+            initialQuarter={typeof showRecurring === 'object' ? showRecurring.quarter : null}
             onSave={(templates) => saveRecurring(project.id, templates)} onGenerate={(q) => generateRecurring(project.id, q)} onClose={() => setShowRecurring(false)} />
         )}
         {showProjectSettings && project && (
@@ -16904,8 +16914,17 @@ function NewProjectModal({ projects = {}, projectIds = [], loading = false, onCl
         {projectIds.filter((id) => projects[id]).map((id) => <option key={id} value={id}>Copy structure from: {projects[id].name}</option>)}
       </select>
       <p style={{ margin: '0 0 12px', fontSize: 12, color: TOK.muted, lineHeight: 1.5 }}>
-        {sourceId ? 'Copies programs, work streams, weights, credit pool and PM / Deputy / Sub-PM roles. No tasks, actions, decisions or RAID.' : "Start fresh with an empty project you'll build out manually."}
+        {sourceId ? (projectKind(projects[sourceId]) === 'operation' && isValidYear(projects[sourceId].year)
+          ? 'Copies programs, work streams, weights and PM / Deputy / Sub-PM roles; credit pool 0. No tasks, actions, decisions or RAID.'
+          : 'Copies programs, work streams, weights, credit pool and PM / Deputy / Sub-PM roles. No tasks, actions, decisions or RAID.') : "Start fresh with an empty project you'll build out manually."}
       </p>
+      {sourceId && projectKind(projects[sourceId]) === 'operation' && (
+        <p style={{ margin: '-6px 0 12px', fontSize: 12, color: TOK.muted, lineHeight: 1.5 }}>
+          {isValidYear(projects[sourceId].year)
+            ? `Operation: creates year ${Number(projects[sourceId].year) + 1} with the same programs, function keys, roles and recurring templates. No tasks are copied.`
+            : 'Operation: the source has no year, so recurring templates are not copied. Set the year in Project settings after creating.'}
+        </p>
+      )}
       <FieldLabel>Project name</FieldLabel>
       <Input
         value={name}

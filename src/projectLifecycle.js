@@ -38,15 +38,19 @@ export function nextYearName(name) {
  * Structure of `source` for a new project: programs and work streams (names, weights),
  * no tasks / actions / decisions / RAID / dates. idOf(kind) makes new ids. Returns
  * { programs, roleMoves } where roleMoves = [{ kind, programId, wsId?, toUid }] from the
- * source roles (v2) mapped to the new ids.
+ * source roles (v2) mapped to the new ids, and idMap = { programs, workstreams } (old id -> new id).
+ * A program keeps its functionKey.
  */
 export function copyStructure(source, { idOf, roles = null }) {
   const programs = [];
   const roleMoves = [];
+  const idMap = { programs: {}, workstreams: {} };
   for (const pg of arr(source?.programs)) {
     const pid = idOf('pg');
+    idMap.programs[pg.id] = pid;
     const workstreams = arr(pg.workstreams).map((ws) => {
       const wid = idOf('ws');
+      idMap.workstreams[ws.id] = wid;
       const lead = roles?.workstreams?.[ws.id]?.leadUid;
       if (lead) roleMoves.push({ kind: 'lead', programId: pid, wsId: wid, toUid: lead });
       return { id: wid, name: ws.name, ...(typeof ws.weight === 'number' ? { weight: ws.weight } : {}), tasks: [] };
@@ -54,7 +58,7 @@ export function copyStructure(source, { idOf, roles = null }) {
     const m = roles?.programs?.[pg.id];
     if (m?.pmUid) roleMoves.push({ kind: 'pm', programId: pid, toUid: m.pmUid });
     if (m?.deputyUid) roleMoves.push({ kind: 'deputy', programId: pid, toUid: m.deputyUid });
-    programs.push({ id: pid, name: pg.name, ...(typeof pg.weight === 'number' ? { weight: pg.weight } : {}), workstreams, raid: [] });
+    programs.push({ id: pid, name: pg.name, ...(typeof pg.weight === 'number' ? { weight: pg.weight } : {}), ...(pg.functionKey ? { functionKey: pg.functionKey } : {}), workstreams, raid: [] });
   }
-  return { programs, roleMoves };
+  return { programs, roleMoves, idMap };
 }
