@@ -1,0 +1,70 @@
+# AF-MPT — Project log
+
+Quy tắc làm việc, quyết định đã chốt (Key Decisions), Rollback và lịch sử chi tiết: `CLAUDE.md`.
+File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp theo, câu hỏi mở, nhật ký (mới nhất ở trên).
+
+## Khởi đầu
+
+- 14/10/2026: audit code + bàn giao (`docs/handover/`). Phạm vi: vá an toàn dữ liệu, thiết kế lại phân quyền & định danh (uid), chuẩn bị đa workspace.
+- App: React SPA + Firestore (gói Spark, không backend), deploy Vercel từ `main`, rules deploy qua Rules API sau khi CI emulator xanh.
+
+## Trạng thái hiện tại (02/12/2026)
+
+- Production: `main` @ `79f4f8a` (#95). Rules production: ruleset `9390d51d…` (main @ `20ca42a`, 01/12 09:25).
+- Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
+- Kiểm tra tự động trên nhánh mới nhất (`feat/work-structure-i`): 1174 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI.
+
+### Mức độ hoàn thiện theo hạng mục
+
+| Hạng mục | Trạng thái | Còn lại |
+|---|---|---|
+| An toàn dữ liệu (đợt B, `rev` + transaction, ghi theo lô, chống ghi đè, Backup / Restore) | ✅ Production | — |
+| Định danh uid + danh bạ (P1), chuyển v2 (P2) | ✅ Production, 8/8 project | P2.5: dọn document v1 (giữ tới khi ổn định) |
+| Phân quyền v2: Owner / PM / Deputy / Sub-PM / Coordinator / Assignee, gán vai trò, Replace person | ✅ Production | Owner thứ 2: phải sửa trước (xem "Trước khi thêm Owner thứ 2" trong CLAUDE.md) |
+| Duyệt đóng task (P3.1), leo thang 3 ngày, Chat | ✅ Production | P3.2 / P3.3 (Approvals riêng, PIC RAID tự Done) — hoãn |
+| UI theo vai trò (P4, wave 3), khung điều hướng + theme SmartOSC + icon | ✅ Production | C2 (ô chọn project + FOCUS) — hoãn; glossary chờ HOD proofread |
+| Credit theo năm (G2–G5), chốt sổ năm, Effort, My record | ✅ Production | HOD: nâng pool CRP / MA / UBO, khóa trọng số, rồi chốt 2026 |
+| Cấu trúc công việc phần 1 (Kind / Year, Function, lazy-load project đã đóng, sidebar CHANGE / OPERATION) | ✅ Production (#91–#93) | HOD chạy checklist phần 1 |
+| Phần 2 (task định kỳ, Generate quarter, Est. hours, roll-forward) | ✅ Production (#94, #95) | HOD chạy checklist phần 2 |
+| Phần 3 — vụ Add-hoc | 🟡 Code xong, PR #96 chờ merge | Publish rules F sau merge |
+| Phần 4 — Key Results + chia credit KR | 🟡 Code xong (nhánh G, H) | Mở PR lần lượt; rules G publish trước khi deploy H |
+| Phần 5 — tải theo giờ / công suất | 🟡 Code xong (nhánh I) | Mở PR sau H |
+| Phần 6 — portal dịch vụ, BOD nhiều workspace | ⏸ Chờ hạ tầng công ty (GitLab / data warehouse) | — |
+| Onboard cả phòng | ⏳ Chưa | Xem "Điều kiện onboard" |
+
+Ước lượng: **code cho phạm vi đã duyệt ~95%** (còn P3.2 / P3.3, C2, phần 6 — đều đã chủ động hoãn); **chạy trên production ~85%** (thiếu phần 3–5); **sẵn sàng onboard: chưa** — vướng các việc kiểm thử / chốt của HOD bên dưới, không vướng code.
+
+### Điều kiện onboard cả phòng
+
+1. Merge + deploy F → G → H → I (kèm publish rules F, G).
+2. HOD chạy: smoke test wave 3 (`docs/testing/2026-11-17-wave3-smoke-test.md`), checklist phần 1, 2, 3–5 (`docs/testing/2026-11-30-…`, `2026-12-01-…`, `2026-12-02-…`).
+3. HOD proofread glossary (EN + VI).
+4. HOD xác nhận các lựa chọn tạm: danh sách phòng / loại yêu cầu Add-hoc; mọi member xem được KR (bảng chia chỉ Owner); công suất 140 h/tháng; giờ task quá hạn tính vào tháng hiện tại.
+5. Xuất JSON + Excel mọi project trước buổi onboard.
+
+### Nợ kỹ thuật đang mở
+
+- `data.ts` helper thành viên còn tính `memberIds` / `roles` từ snapshot (nên dùng `arrayUnion` / `roles.<uid>`).
+- Esc đóng modal kể cả form đang sửa dở.
+- `markMyWorkSeen` còn ghi meta chung.
+- Tổng số trên trang cần mọi project chưa loại project tải lỗi (M4); sidebar N1 / N2; PM thêm contributor thứ 3 trong Operation.
+- Lint: 2 errors cũ (cổng CI giữ không tăng).
+
+## Tiếp theo
+
+1. HOD merge #96 → em publish rules F (lưu bản `9390d51d…` để hoàn tác) → mở PR G.
+2. G merge → publish rules G → mở PR H → mở PR I.
+3. HOD làm các mục 2–5 ở "Điều kiện onboard" → onboard.
+4. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
+
+## Câu hỏi mở chờ HOD
+
+- Giả định A1, Q2, Q3, Q6 trong spec phân quyền v2.
+- Các lựa chọn tạm của phần 3–5 (mục 4 ở trên).
+- Khi nào thêm Owner thứ 2 (cần một PR chuẩn bị trước).
+
+## Nhật ký
+
+- 02/12/2026: tạo file này; cập nhật trạng thái + mức độ hoàn thiện. Phần 3–5 code xong (F #96 mở; G, H, I trên nhánh, mở lần lượt).
+- 01/12/2026: phần 2 merged (#94, #95); phần 1 merged (#91–#93), rules `kind` / `year` publish 09:25.
+- Trước 01/12: xem "Current Status" trong `CLAUDE.md` (lịch sử chi tiết từ 14/10).

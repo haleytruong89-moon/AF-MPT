@@ -16,6 +16,7 @@ Việc phát sinh qua email **không** thuộc app này (đã có PMO Tracker).
 4. `docs/superpowers/specs/2026-10-14-roles-permissions-v2-design.md` — spec chi tiết phân quyền v2 (đã chốt 12 quyết định, §2 + §2.1).
 5. `docs/reviews/2026-10-14-permissions-uiux-market-review.md` — rà soát phân quyền, UI/UX, so sánh thị trường, hướng đa workspace.
 6. Bằng chứng: `docs/handover/HANDOVER_AFMPT_2026-10-14.md`, `docs/handover/AUDIT_APPENDIX_2026-10-14.md` (trích dẫn file:dòng tại commit `8971f1a`).
+7. Nhật ký project (trạng thái, mức độ hoàn thiện, việc tiếp theo): @docs/PROJECT_LOG.md
 
 **Nguồn đúng = code + `docs/`.** `README.md` và `src/types.ts` đã lỗi thời (nói có realtime sync, gọi role là "Viewer", cấu trúc file cũ). Không dựa vào chúng.
 
@@ -124,8 +125,8 @@ CI: GitHub Actions (`.github/workflows/ci.yml`) chạy typecheck + unit test (n�
 ## Current Status
 
 - Phase (vibe-code): **4 — Iterate & Debug**, có loop-back về Phase 1–2 (spec phân quyền v2 đã viết và đã đối chiếu code)
-- Last updated: 25/11/2026
-- Commit production: `20ca42a` (01/12/2026, work structure PR B #92), Vercel tự deploy từ `main`
+- Last updated: 02/12/2026 — tóm tắt mức độ hoàn thiện + việc tiếp theo ở `docs/PROJECT_LOG.md`; các dòng dưới là lịch sử chi tiết
+- Commit production: `79f4f8a` (01/12/2026, work structure PR E #95), Vercel tự deploy từ `main`
 - Firestore rules production: **bản `main` tại `20ca42a`** (work structure: `kind` / `year` chỉ Owner, trên nền W5 Coordinator `isCoordinatorIn` + G3 + W3-B1 + wave 2 + P3.1 + wave 1), publish 01/12/2026 09:25 (giờ VN) qua Firebase Rules API, ruleset `9390d51d-92be-4e0f-b0f0-8d8aa9d2bb46`; đã đối chiếu bản đang chạy = file trong git. Bản trước: W5 (`ab6ec2b`, ruleset `fddb8851-6f24-4ec2-bd3c-3b354d289dcf`, publish 25/11 20:43). Hoàn tác = Console → Rules history → bản 25/11 20:43, hoặc trỏ release `cloud.firestore` về ruleset `fddb8851…`
 - `workspaces/main.ownerUids` = [uid HOD], ghi 23/10 05:01 (manifest `p2-owner-uids-manifest-2026-10-23T05-01-27-009Z.json`, gitignored). Pilot copy Treasury 2026 (P2.2) đã tạo, so khớp, HOD xem, rồi rollback
 - Workspace Owner trên production: HOD (đã xác nhận 14/10, "1 change logged")
