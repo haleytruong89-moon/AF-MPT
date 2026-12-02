@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_CAPACITY_HOURS, workingDaysBetween, hoursByMonth, personHours, loadLevel, currentMonthVN, normCapacity, parseCapacityInput, capacityFor, hoursLabel } from '../../src/loadHours.js';
+import { DEFAULT_CAPACITY_HOURS, workingDaysBetween, hoursByMonth, personHours, loadLevel, currentMonthVN, normCapacity, parseCapacityInput, capacityFor, hoursLabel, worseLevel, countLevel, personLevel } from '../../src/loadHours.js';
 
 const proj = (tasks, actionItems = []) => ({ id: 'p1', programs: [{ id: 'pg', workstreams: [{ id: 'ws', tasks }] }], actionItems });
 
@@ -108,5 +108,39 @@ describe('capacity helpers', () => {
   });
   it('hoursLabel', () => {
     expect(hoursLabel(33.96, 140)).toBe('34 / 140 h this month');
+  });
+});
+
+describe('overdue tasks count now', () => {
+  it('an open task that ended before the month counts all its hours in the month', () => {
+    const p = proj([
+      { pic: 'A', status: 'InProgress', estHours: 10, start: '2027-01-25', end: '2027-02-05' },
+      { pic: 'A', status: 'Planned', estHours: 4, end: '2027-01-10' },
+      { pic: 'A', status: 'Completed', estHours: 50, end: '2027-01-10' },
+    ]);
+    expect(personHours([p], { month: '2027-03' }).get('A')).toEqual({ hours: 14, tasksWithHours: 2, noDates: 0 });
+    expect(personHours([p], { month: '2027-02' }).get('A').hours).toBe(9);
+  });
+});
+
+describe('worseLevel / personLevel', () => {
+  it('worseLevel picks the worse level', () => {
+    expect(worseLevel('balanced', 'overloaded')).toBe('overloaded');
+    expect(worseLevel('stretched', 'balanced')).toBe('stretched');
+    expect(worseLevel('overloaded', 'stretched')).toBe('overloaded');
+    expect(worseLevel(undefined, undefined)).toBe('balanced');
+  });
+  it('countLevel keeps the W3-D2 thresholds', () => {
+    expect(countLevel({ openTasks: 6 })).toBe('overloaded');
+    expect(countLevel({ openTasks: 1, overdueTasks: 2 })).toBe('overloaded');
+    expect(countLevel({ openTasks: 3 })).toBe('stretched');
+    expect(countLevel({ openTasks: 2 })).toBe('balanced');
+  });
+  it('mixed case: 8 open, 2 overdue, one 10 h task -> overloaded', () => {
+    expect(personLevel({ openTasks: 8, overdueTasks: 2, hours: 10, capacity: 140 })).toBe('overloaded');
+  });
+  it('hours can raise the level above the count level', () => {
+    expect(personLevel({ openTasks: 1, overdueTasks: 0, hours: 141, capacity: 140 })).toBe('overloaded');
+    expect(personLevel({ openTasks: 1, overdueTasks: 0, hours: 0, capacity: 140 })).toBe('balanced');
   });
 });

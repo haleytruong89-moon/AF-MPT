@@ -37,7 +37,7 @@ import { krCreditFor, krTotal } from './keyResults.js';
 import { PERIODS, periodRange, closedByMe, creditYears, myCreditByYear, toTsv } from './myRecord.js';
 import { scopeAppliesTo, isCrossProjectView, validScope, scopedProject, actionInScope, decisionInScope, scopedCounts, initialScope, scopeParts, scopeOptions, managesIn } from './scope.js';
 import { personWorkload } from './workload.js';
-import { DEFAULT_CAPACITY_HOURS, personHours, currentMonthVN, loadLevel, capacityFor, hoursLabel } from './loadHours.js';
+import { DEFAULT_CAPACITY_HOURS, personHours, currentMonthVN, personLevel, capacityFor, hoursLabel } from './loadHours.js';
 import { recentlyApprovedSent, pendingDeadlineSent, lastDeadlineResolution, deadlineResolutionText, rejectedDeadlineItem } from './sentItems.js';
 import { filterActivity, activityTypes } from './activityFilter.js';
 import { planActivityAppend } from './activityLog';
@@ -8295,18 +8295,15 @@ function computePortfolioMetrics(projects, options = {}) {
       totalActive: w.openTasks, overdueCount: w.overdueTasks, awaitingApproval: w.awaitingApproval, statusLevel: 'balanced',
     });
   }
-  // R-o: hours this month (VN time) vs capacity; the count-based level is the fallback
-  // for people with no hours this month.
+  // R-o: hours this month (VN time) vs capacity; the badge is the worse of the hours level
+  // and the count-based level (review PR I: estimates roll out gradually).
   const hoursByKey = personHours(projects, { keyOf: options.keyOf, month: currentMonthVN(now) });
   for (const wl of workloadByPic.values()) {
-    let countLevel = 'balanced';
-    if (wl.totalActive >= 6 || wl.overdueCount >= 2) countLevel = 'overloaded';
-    else if (wl.totalActive >= 3) countLevel = 'stretched';
     const h = hoursByKey.get(wl.key) || { hours: 0, noDates: 0 };
     wl.hours = h.hours;
     wl.noDates = h.noDates;
     wl.capacity = options.capacityOf ? options.capacityOf(wl.key) : DEFAULT_CAPACITY_HOURS;
-    wl.statusLevel = loadLevel({ hours: wl.hours, capacity: wl.capacity, fallback: countLevel });
+    wl.statusLevel = personLevel({ openTasks: wl.totalActive, overdueTasks: wl.overdueCount, hours: wl.hours, capacity: wl.capacity });
   }
   const workload = Array.from(workloadByPic.values()).sort((a, b) => b.totalActive - a.totalActive);
 

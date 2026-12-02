@@ -10,7 +10,7 @@ Covers PR F (Add-hoc cases), PR G (Key Results), PR H (KR credit split) and PR I
 | 4 | Sub-PM of one case work stream: Case details on their own WS → edit → Save; then try to rename the WS | Case details save; renaming the work stream is not offered / is refused | |
 | 5 | ⋯ → Add-hoc review… (Owner, then PM of the Add-hoc program) → Export Excel | Totals (cases, hours, on-time %, late) and the four tables match the cases entered; case list and "Plan next year" list correct; Excel has the same case list | |
 | 6 | Owner: roll forward the Operation project to the next year (Copy structure), read the Q1 dialog | Case work streams are not copied; dialog lists "Cases flagged 'plan next year': …" with the case from step 2 | |
-| 7 | Owner: Key Results → year 2027 → New KR (name, owner, baseline, target, direction, linked functions, pool) → Save | KR card shows owner, functions, progress 0 %, pool | |
+| 7 | Owner: Key Results → year 2027 → New key result (name, owner, baseline, target, direction, linked functions, pool) → Save | KR card shows owner, functions, progress 0 %, pool | |
 | 8 | Member (not KR owner) opens Key Results | Sees the KR, progress and check-ins; no pool, no outcome, no Edit / Add check-in | |
 | 9 | KR owner: Add check-in (today, value, note) | Check-in listed; progress bar moves; latest value vs target updated | |
 | 10 | KR owner: Add check-in dated tomorrow | Refused with a message; nothing saved | |

@@ -229,7 +229,7 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
                     <td style={td}>{e.email}</td>
                     <td style={td}>{e.department}</td>
                     <td style={td}>{e.aliases.join(', ')}</td>
-                    <td style={td}>{e.uid ? (e.capacityHours ?? <span style={{ color: TOK.muted }}>{DEFAULT_CAPACITY_HOURS} (default)</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
+                    <td style={td}>{e.uid && e.status !== 'deactivated' ? (e.capacityHours ?? <span style={{ color: TOK.muted }}>{DEFAULT_CAPACITY_HOURS} (default)</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
                     <td style={td}>{e.status === 'deactivated' ? 'Deactivated' : 'Active'}</td>
                     <td style={{ ...td, whiteSpace: 'nowrap' }}>
                       <button style={btnStyle} disabled={busy} onClick={() => startEdit(e)}><Edit2 size={11} /> Edit</button>{' '}

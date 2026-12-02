@@ -2,6 +2,10 @@
 // An open task's estHours is spread evenly over the working days (Mon-Fri) between start and end;
 // no start -> all on the end month; weekend-only range -> all on the end month; no end -> not
 // counted ("no dates"). Dates are 'YYYY-MM-DD' computed with Date.UTC only (as in recurring.js).
+// No public holidays (Tet etc.) are taken out: working days are Mon-Fri only; the 140 h default
+// capacity already allows for holidays and leave.
+// Controller ruling (review PR I): in personHours, an open task whose end is before the month asked
+// for is overdue and still to do, so all its hours count in that month (hoursByMonth is unchanged).
 
 export const DEFAULT_CAPACITY_HOURS = 140;
 
@@ -63,7 +67,8 @@ export function currentMonthVN(now = new Date()) {
 /**
  * Hours per person for `month` over open tasks (Planned / InProgress) with estHours > 0.
  * -> Map<key, { hours, tasksWithHours, noDates }>; tasksWithHours = open tasks with hours and an
- * end date (any month); noDates = open tasks with hours but no end date.
+ * end date (any month); noDates = open tasks with hours but no end date. An open task that ended
+ * before `month` (overdue) counts all its hours in `month`.
  */
 export function personHours(projects, { keyOf = (raw) => raw, month } = {}) {
   const out = new Map();
@@ -79,7 +84,8 @@ export function personHours(projects, { keyOf = (raw) => raw, month } = {}) {
           const e = out.get(key);
           if (!isoOf(t.end)) { e.noDates++; continue; }
           e.tasksWithHours++;
-          e.hours = round2(e.hours + (hoursByMonth(t)[month] || 0));
+          const overdue = month && isoOf(t.end).slice(0, 7) < month;
+          e.hours = round2(e.hours + (overdue ? hoursOf(t) : (hoursByMonth(t)[month] || 0)));
         }
       }
     }
@@ -95,6 +101,26 @@ export function loadLevel({ hours, capacity, fallback = 'balanced' } = {}) {
   if (h > cap) return 'overloaded';
   if (h >= 0.8 * cap) return 'stretched';
   return 'balanced';
+}
+
+const LEVEL_RANK = { balanced: 0, stretched: 1, overloaded: 2 };
+
+/** The worse of two levels (overloaded > stretched > balanced); unknown counts as balanced. */
+export function worseLevel(a, b) {
+  return (LEVEL_RANK[b] || 0) > (LEVEL_RANK[a] || 0) ? b : (LEVEL_RANK[a] != null ? a : 'balanced');
+}
+
+/** Count-based level (W3-D2): >= 6 open or >= 2 overdue overloaded, >= 3 open stretched. */
+export function countLevel({ openTasks = 0, overdueTasks = 0 } = {}) {
+  if (openTasks >= 6 || overdueTasks >= 2) return 'overloaded';
+  if (openTasks >= 3) return 'stretched';
+  return 'balanced';
+}
+
+/** Badge level = worse of the hours level and the count level (estimates roll out gradually). */
+export function personLevel({ openTasks, overdueTasks, hours, capacity }) {
+  const byCount = countLevel({ openTasks, overdueTasks });
+  return worseLevel(loadLevel({ hours, capacity, fallback: byCount }), byCount);
 }
 
 /** A stored capacity override: integer 1..300, else null (use the default). */
