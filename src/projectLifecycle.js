@@ -48,7 +48,8 @@ export function copyStructure(source, { idOf, roles = null }) {
   for (const pg of arr(source?.programs)) {
     const pid = idOf('pg');
     idMap.programs[pg.id] = pid;
-    const workstreams = arr(pg.workstreams).map((ws) => {
+    // Part 3: an Add-hoc program's work streams are last year's cases, not structure: not copied.
+    const workstreams = (pg.functionKey === 'ADHOC' ? [] : arr(pg.workstreams)).map((ws) => {
       const wid = idOf('ws');
       idMap.workstreams[ws.id] = wid;
       const lead = roles?.workstreams?.[ws.id]?.leadUid;

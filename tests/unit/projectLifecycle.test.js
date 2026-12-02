@@ -54,4 +54,13 @@ describe('G4 project lifecycle', () => {
     expect(programs[0].workstreams[0].tasks).toEqual([]);
     expect(idMap).toEqual({ programs: { g1: 'pg_1', g2: 'pg_4' }, workstreams: { w1: 'ws_2', w2: 'ws_3' } });
   });
+  it('PL-5 an Add-hoc program is copied without its cases (work streams)', () => {
+    let n = 0;
+    const idOf = (k) => `${k}_${++n}`;
+    const src = { programs: [{ ...project.programs[0], functionKey: 'ADHOC' }] };
+    const { programs, idMap } = copyStructure(src, { idOf });
+    expect(programs[0].functionKey).toBe('ADHOC');
+    expect(programs[0].workstreams).toEqual([]);
+    expect(idMap.workstreams).toEqual({});
+  });
 });
