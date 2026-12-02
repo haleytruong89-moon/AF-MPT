@@ -1,7 +1,7 @@
 // Sidebar of the navigation shell (spec docs/superpowers/specs/2026-11-27-nav-shell-design.md).
 // Presentational: everything shown comes from navModel(); clicks go back through props.
 import { useState } from 'react';
-import { CheckSquare, FileText, Layers, ChevronDown, ChevronRight, UserCircle, X, LayoutGrid, Users, Award, GraduationCap } from 'lucide-react';
+import { CheckSquare, FileText, Layers, ChevronDown, ChevronRight, UserCircle, X, LayoutGrid, Users, Award, GraduationCap, Target } from 'lucide-react';
 import { NAV, TOK, FONT_STACK, FONT_NUM } from '../theme.js';
 import { isProjectView } from '../navModel.js';
 
@@ -42,6 +42,7 @@ export default function AppSidebar({ model, view, currentId, myWorkCount = 0, au
   const ICONS = {
     'my-work': <CheckSquare size={16} aria-hidden="true" />, briefing: <FileText size={16} aria-hidden="true" />,
     portfolio: <LayoutGrid size={16} aria-hidden="true" />, 'team-overview': <Users size={16} aria-hidden="true" />,
+    'key-results': <Target size={16} aria-hidden="true" />,
     'credit-report': <Award size={16} aria-hidden="true" />, activity: <GraduationCap size={16} aria-hidden="true" />,
   };
   return (

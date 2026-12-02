@@ -9,7 +9,7 @@ describe('nav model', () => {
   it('NM-1 project views and where a project click lands', () => {
     expect(PROJECT_TAB_IDS).toEqual(['plan', 'actions', 'decisions', 'raid', 'dashboard']);
     for (const v of ['outline', 'mindmap', 'gantt', 'actions', 'decisions', 'raid', 'dashboard']) expect(isProjectView(v)).toBe(true);
-    for (const v of ['my-work', 'portfolio', 'team-overview', 'credit-report', 'activity', null]) expect(isProjectView(v)).toBe(false);
+    for (const v of ['my-work', 'portfolio', 'team-overview', 'key-results', 'credit-report', 'activity', null]) expect(isProjectView(v)).toBe(false);
     expect(viewAfterProjectClick('my-work', 'gantt')).toBe('gantt');
     expect(viewAfterProjectClick('portfolio', 'bogus')).toBe('outline');
     expect(viewAfterProjectClick('raid', 'gantt')).toBe('raid');
@@ -40,17 +40,18 @@ describe('nav model', () => {
     const base = { projects, activeIds: ['a'], closedIds: ['b'], now: NOW, impersonating: false };
     const owner = navModel({ ...base, tier: 'owner' });
     expect(owner.mine.map((i) => i.id)).toEqual(['my-work', 'briefing']);
-    expect(owner.management.map((i) => i.id)).toEqual(['portfolio', 'team-overview', 'credit-report', 'activity']);
-    expect(owner.management.map((i) => i.label)).toEqual(['Portfolio', 'Team', 'Credits', 'Coaching']);
+    expect(owner.management.map((i) => i.id)).toEqual(['portfolio', 'team-overview', 'key-results', 'credit-report', 'activity']);
+    expect(owner.management.map((i) => i.label)).toEqual(['Portfolio', 'Team', 'Key Results', 'Credits', 'Coaching']);
     expect(owner.projectTabs.map((i) => i.id)).toEqual(PROJECT_TAB_IDS);
     expect(owner.change).toEqual([{ id: 'a', name: 'A', pct: 0, dot: { tone: 'green', title: 'On track' } }]);
     expect(owner.closed).toEqual([{ id: 'b', name: 'B' }]);
     const manager = navModel({ ...base, tier: 'manager' });
-    expect(manager.management).toEqual([]);
+    expect(manager.management).toEqual([{ id: 'key-results', label: 'Key Results' }]);
     expect(manager.projectTabs.map((i) => i.id)).toEqual(PROJECT_TAB_IDS);
     const member = navModel({ ...base, tier: 'member' });
     expect(member.mine.map((i) => i.id)).toEqual(['my-work', 'briefing']);
-    expect(member.management).toEqual([]);
+    expect(member.management).toEqual([{ id: 'key-results', label: 'Key Results' }]);
+    expect(pageTitle('key-results')).toBe('Key Results');
   });
 
   it('NM-4b closed list includes a closed project not loaded yet (name from meta.names)', () => {

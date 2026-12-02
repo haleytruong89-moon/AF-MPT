@@ -63,6 +63,7 @@ import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutco
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
 import { MeContext } from './components/meContext';
 import { RecurringModal } from './components/RecurringModal';
+import { KeyResultsView } from './components/KeyResultsView';
 import { AdhocCaseModal } from './components/AdhocCaseModal';
 import { AdhocReviewModal } from './components/AdhocReviewModal';
 import { isAdhocCaseProgram, caseChip, caseActivityText, setCase, adhocReview, canSeeAdhocReview } from './adhoc.js';
@@ -15394,6 +15395,10 @@ export default function App() {
               {view === 'credit-report' && isOwner && !holdAll && (
                 <CreditReportView projects={projects} ensureAllLoaded={ensureAllLoaded} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
               )}
+              {view === 'key-results' && (
+                <KeyResultsView isOwner={isOwner && !impersonatingAs} readOnly={!!impersonatingAs} uid={authUser?.uid || null}
+                  people={recurringPeople} directory={dirEntries} showToast={showToast} dialogs={dialogs} />
+              )}
               {view === 'credit-report' && !isOwner && (
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: TOK.muted, fontSize: 13 }}>
                   Credit report is workspace-owner only.
@@ -15419,7 +15424,7 @@ export default function App() {
                 <ProjectList projects={projects} projectIds={activeIds} uid={meValue?.uid || null} onOpen={(pid) => switchProject(pid)}
                   footer={isOwner ? <Btn size="sm" onClick={() => setView('activity')}>Open Activity</Btn> : null} />
               )}
-              {!project && !isAllProjectsMode && view !== 'aggregation' && view !== 'activity' && view !== 'portfolio' && view !== 'credit-report' && view !== 'my-work' && (
+              {!project && !isAllProjectsMode && view !== 'aggregation' && view !== 'activity' && view !== 'portfolio' && view !== 'credit-report' && view !== 'key-results' && view !== 'my-work' && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: TOK.muted, fontSize: 13 }}>No project selected.</div>
               )}
             </ErrorBoundary>
