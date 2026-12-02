@@ -4,11 +4,11 @@
 // The split is Owner only. Every write bumps `version` and stamps `updatedBy` (rules check both).
 import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { mergeKrStatus } from './keyResults.js';
+import { mergeKrStatus, sharesValid, voidCheckInList, MAX_CHECKINS } from './keyResults.js';
 
 const WORKSPACE = 'main';
 type Data = Record<string, unknown>;
-export type CheckIn = { id: string; date: string; value: number; note: string; byUid: string };
+export type CheckIn = { id: string; date: string; value: number; note: string; byUid: string; voided?: boolean };
 export type KRStatus = 'on_track' | 'at_risk' | 'off_track' | null;
 export type KR = {
   id: string; year: number; name: string; ownerUid: string; unit: string; baseline: number; target: number;
@@ -86,6 +86,7 @@ export async function addCheckIn(krId: string, entry: Omit<CheckIn, 'byUid'>, st
     if (!cur.exists()) throw new Error('This key result no longer exists.');
     const old = cur.data();
     const list = Array.isArray(old.checkIns) ? old.checkIns : [];
+    if (list.length >= MAX_CHECKINS) throw new Error(`This key result already has ${MAX_CHECKINS} check-ins.`);
     const add: CheckIn = { id: entry.id, date: entry.date, value: entry.value, note: entry.note ?? '', byUid: uid };
     const patch: Data = {
       checkIns: [...list, add],
@@ -98,18 +99,45 @@ export async function addCheckIn(krId: string, entry: Omit<CheckIn, 'byUid'>, st
   });
 }
 
+/**
+ * Owner: mark one check-in voided (kept in the list, not counted in progress). Transaction on
+ * the server copy; same list size, so the rules treat it as an Owner edit.
+ */
+export async function voidCheckIn(krId: string, checkInId: string): Promise<void> {
+  const uid = myUid();
+  await runTransaction(db, async (tx) => {
+    const ref = krRef(krId);
+    const cur = await tx.get(ref);
+    if (!cur.exists()) throw new Error('This key result no longer exists.');
+    const old = cur.data();
+    const next = voidCheckInList(old.checkIns, checkInId);
+    if (!next) throw new Error('This check-in was not found or is already voided.');
+    tx.update(ref, {
+      checkIns: next,
+      version: (typeof old.version === 'number' ? old.version : 0) + 1,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
 /** Owner: the split of a KR, or null when none (non-Owner: permission error). */
 export async function loadSplit(krId: string): Promise<KRSplit | null> {
   const d = await getDoc(splitRef(krId));
   return d.exists() ? (d.data() as KRSplit) : null;
 }
 
-/** Owner: write the split of a KR. */
+/** Owner: write the split of a KR. Locking needs valid shares (numbers ≥ 0, sum 100). */
 export async function saveSplit(krId: string, split: KRSplit): Promise<void> {
+  const uid = myUid();
+  const locked = split.sharesLocked === true;
+  if (locked && !sharesValid(split.shares)) throw new Error('Shares must add up to 100% before the split is locked.');
   await setDoc(splitRef(krId), {
     shares: split.shares ?? {},
-    sharesLocked: split.sharesLocked === true,
+    sharesLocked: locked,
     lockedAt: split.lockedAt ?? null,
     lockedBy: split.lockedBy ?? null,
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
   });
 }

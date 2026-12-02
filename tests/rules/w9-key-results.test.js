@@ -128,4 +128,72 @@ describe('W9 key results rules', () => {
     const k = await as(KROWNER);
     await assertFails(updateDoc(doc(k, KR), { checkIns: [ci('c1', KROWNER.uid, 9), ci('c2', KROWNER.uid)], ...stamps(KROWNER) }));
   });
+
+  // ─── Fix wave (review I-1, M-1..M-4) ───
+  it('W9-12 first check-in on an empty list and on a KR without checkIns: one ok, two refused', async () => {
+    await seedDoc(KR, kr({ checkIns: [] }));
+    const k = await as(KROWNER);
+    await assertFails(updateDoc(doc(k, KR), { checkIns: [ci('c1', KROWNER.uid), ci('c2', KROWNER.uid)], ...stamps(KROWNER) }));
+    await assertSucceeds(updateDoc(doc(k, KR), { checkIns: [ci('c1', KROWNER.uid)], ...stamps(KROWNER) }));
+    const noList = kr();
+    delete noList.checkIns;
+    await seedDoc(`${WS}/keyResults/kr_9`, { ...noList, id: 'kr_9' });
+    await assertSucceeds(updateDoc(doc(k, `${WS}/keyResults/kr_9`), { checkIns: [ci('c1', KROWNER.uid)], ...stamps(KROWNER) }));
+  });
+
+  it('W9-13 bad check-in entries are refused (extra key, string value, other year, bad format, long note / id)', async () => {
+    const k = await as(KROWNER);
+    const add = (e) => updateDoc(doc(k, KR), { checkIns: [ci('c1', KROWNER.uid, 9), e], ...stamps(KROWNER) });
+    await assertFails(add({ ...ci('c2', KROWNER.uid), voided: false }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), extra: 1 }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), value: '7' }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), date: '2028-01-05' }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), date: '2072-02-01' }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), date: '2027-2-1' }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), note: 'x'.repeat(1001) }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), note: { a: 1 } }));
+    await assertFails(add({ ...ci('c2', KROWNER.uid), id: 'i'.repeat(65) }));
+    await assertSucceeds(add({ ...ci('c2', KROWNER.uid), note: 'x'.repeat(1000) }));
+  });
+
+  it('W9-14 member cannot set status on someone else\'s KR', async () => {
+    const m = await as(MEMBER);
+    await assertFails(updateDoc(doc(m, KR), { status: 'off_track', ...stamps(MEMBER) }));
+  });
+
+  it('W9-15 Owner shape: functionKeys string, negative pool, empty name, createdBy change refused', async () => {
+    const o = await as(OWNER);
+    await assertFails(setDoc(doc(o, `${WS}/keyResults/kr_10`), kr({ id: 'kr_10', functionKeys: 'P-01' })));
+    await assertFails(setDoc(doc(o, `${WS}/keyResults/kr_11`), kr({ id: 'kr_11', workstreamIds: 'w1' })));
+    await assertFails(setDoc(doc(o, `${WS}/keyResults/kr_12`), kr({ id: 'kr_12', creditPool: -5 })));
+    await assertFails(setDoc(doc(o, `${WS}/keyResults/kr_13`), kr({ id: 'kr_13', name: '' })));
+    await assertFails(setDoc(doc(o, `${WS}/keyResults/kr_14`), kr({ id: 'kr_14', unit: 5 })));
+    await assertFails(updateDoc(doc(o, KR), { createdBy: 'someone', ...stamps(OWNER) }));
+  });
+
+  it('W9-16 Owner voids a check-in; the KR owner cannot void or un-void', async () => {
+    const voidedList = [{ ...ci('c1', KROWNER.uid, 9), voided: true }];
+    const k = await as(KROWNER);
+    await assertFails(updateDoc(doc(k, KR), { checkIns: voidedList, ...stamps(KROWNER) }));
+    await assertFails(updateDoc(doc(k, KR), { checkIns: [...voidedList, ci('c2', KROWNER.uid)], ...stamps(KROWNER) }));
+    const o = await as(OWNER);
+    await assertSucceeds(updateDoc(doc(o, KR), { checkIns: voidedList, ...stamps(OWNER) }));
+    // After the void the KR owner appends on top of the voided list (prefix unchanged) but cannot un-void.
+    await assertSucceeds(updateDoc(doc(k, KR), { checkIns: [...voidedList, ci('c2', KROWNER.uid)], version: 3, updatedBy: KROWNER.uid }));
+    await assertFails(updateDoc(doc(k, KR), { checkIns: [ci('c1', KROWNER.uid, 9), ci('c2', KROWNER.uid), ci('c3', KROWNER.uid)], version: 4, updatedBy: KROWNER.uid }));
+  });
+
+  it('W9-17 Owner appending a check-in dated in another year is refused', async () => {
+    const o = await as(OWNER);
+    await assertFails(updateDoc(doc(o, KR), { checkIns: [ci('c1', KROWNER.uid, 9), { ...ci('c2', OWNER.uid), date: '2028-01-01' }], ...stamps(OWNER) }));
+    await assertSucceeds(updateDoc(doc(o, KR), { checkIns: [ci('c1', KROWNER.uid, 9), ci('c2', OWNER.uid)], ...stamps(OWNER) }));
+  });
+
+  it('W9-18 split shape: unknown key, non-map shares, non-bool lock refused; stamps accepted', async () => {
+    const o = await as(OWNER);
+    await assertFails(setDoc(doc(o, SPLIT), { ...split, note: 'x' }));
+    await assertFails(setDoc(doc(o, SPLIT), { ...split, shares: [60, 40] }));
+    await assertFails(setDoc(doc(o, SPLIT), { ...split, sharesLocked: 'yes' }));
+    await assertSucceeds(setDoc(doc(o, SPLIT), { ...split, updatedBy: OWNER.uid, updatedAt: '2027-12-31' }));
+  });
 });

@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, Edit2, Plus } from 'lucide-react';
 import { TOK, FONT_STACK, FONT_NUM } from '../theme.js';
 import { FUNCTIONS, FUNCTION_GROUPS, functionLabel, currentYearVN } from '../workStructure.js';
-import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES } from '../keyResults.js';
-import { loadKeyResults, saveKeyResult, addCheckIn } from '../keyResultsStore';
+import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES, checkInDateError, checkInMaxDate } from '../keyResults.js';
+import { loadKeyResults, saveKeyResult, addCheckIn, voidCheckIn } from '../keyResultsStore';
 
 const STATUS_LABEL = { on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' };
 const STATUS_TONE = {
@@ -51,6 +51,8 @@ function draftOf(kr) {
   };
 }
 
+// workstreamIds has no UI on purpose (review M-8): the Task 5 split suggestion links people
+// through functionKeys; workstreamIds is kept as stored (new KRs: []) unless set later.
 function krOf(d, id, checkIns) {
   return {
     id, year: toNum(d.year), name: d.name.trim(), ownerUid: d.ownerUid, unit: d.unit.trim(),
@@ -107,7 +109,9 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
       await load();
       return true;
     } catch (e) {
-      showToast?.(e?.message || 'Could not save.');
+      showToast?.(e?.code === 'permission-denied'
+        ? "You don't have permission to change this Key Result."
+        : e?.message || 'Could not save.');
       return false;
     } finally {
       setBusy(false);
@@ -127,7 +131,10 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
     if (!draft || draftError) return;
     const kr = krOf(draft, draft.id || newKrId(), existing?.checkIns || []);
     const ok = await run(() => saveKeyResult(kr, draft.id ? { baseStatus: draft.baseStatus } : {}), draft.id ? 'Key result saved' : 'Key result created');
-    if (ok) setDraft(null);
+    if (ok) {
+      setDraft(null);
+      if (kr.year !== year) setYear(kr.year); // show the KR where it was created (review M-6)
+    }
   };
 
   const setOutcome = (kr, outcome) => run(() => saveKeyResult({ ...kr, outcome: outcome || null }, { baseStatus: kr.status ?? null }), 'Outcome saved');
@@ -140,7 +147,21 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
   };
 
   const ciValue = checkIn ? toNum(checkIn.value) : NaN;
-  const ciError = checkIn ? (!/^\d{4}-\d{2}-\d{2}$/.test(checkIn.date) ? 'Choose a date.' : !Number.isFinite(ciValue) ? 'Value must be a number.' : null) : null;
+  const ciKr = checkIn ? list.find((k) => k.id === checkIn.krId) : null;
+  const ciError = checkIn
+    ? (checkInDateError(checkIn.date, ciKr?.year, todayVN()) || (!Number.isFinite(ciValue) ? 'Value must be a number.' : null))
+    : null;
+  const voidOne = async (kr, c) => {
+    if (dialogs?.confirm) {
+      const ok = await dialogs.confirm({
+        title: 'Void this check-in?',
+        message: `${c.date}: ${fmt(c.value, kr.unit)}. It stays in the history, struck through, and no longer counts in progress.`,
+        okLabel: 'Void',
+      });
+      if (!ok) return;
+    }
+    await run(() => voidCheckIn(kr.id, c.id), 'Check-in voided');
+  };
   const saveCheckIn = async () => {
     if (!checkIn || ciError) return;
     const entry = { id: newKrId().replace(/^kr_/, 'ci_'), date: checkIn.date, value: ciValue, note: checkIn.note.trim() };
@@ -219,7 +240,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
     <div style={{ ...panel, marginTop: 10 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
         <label style={labelStyle}>Date
-          <input style={field} type="date" value={checkIn.date} onChange={(e) => setCheckIn((c) => ({ ...c, date: e.target.value }))} />
+          <input style={field} type="date" min={`${kr.year}-01-01`} max={checkInMaxDate(kr.year, todayVN())} value={checkIn.date} onChange={(e) => setCheckIn((c) => ({ ...c, date: e.target.value }))} />
         </label>
         <label style={labelStyle}>Value{kr.unit ? ` (${kr.unit})` : ''}
           <input style={{ ...field, width: 100 }} type="number" step="any" value={checkIn.value} onChange={(e) => setCheckIn((c) => ({ ...c, value: e.target.value }))} />
@@ -304,7 +325,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
 
         {canCheckIn && checkIn?.krId !== kr.id && (
           <div style={{ marginTop: 10 }}>
-            <button type="button" style={btn} disabled={busy} onClick={() => setCheckIn({ krId: kr.id, date: todayVN(), value: '', note: '', status: 'keep' })}><Plus size={14} /> Add check-in</button>
+            <button type="button" style={btn} disabled={busy} onClick={() => setCheckIn({ krId: kr.id, date: checkInMaxDate(kr.year, todayVN()), value: '', note: '', status: 'keep' })}><Plus size={14} /> Add check-in</button>
           </div>
         )}
         {canCheckIn && checkIn?.krId === kr.id && renderCheckInForm(kr)}
@@ -314,21 +335,35 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
           {history.length === 0 ? (
             <div style={{ fontSize: 12.5, color: TOK.muted, padding: '6px 0' }}>No check-in yet.</div>
           ) : (
-            <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 6 }}>
-              <thead>
-                <tr>{['Date', 'Value', 'Note', 'By'].map((h) => <th key={h} style={{ textAlign: 'left', fontWeight: 600, fontSize: 11.5, color: TOK.muted, padding: '4px 8px', borderBottom: '1px solid ' + TOK.line }}>{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {history.map((c, i) => (
-                  <tr key={c.id || i}>
-                    <td style={{ fontSize: 12.5, padding: '4px 8px', fontFamily: FONT_NUM, whiteSpace: 'nowrap' }}>{c.date}</td>
-                    <td style={{ fontSize: 12.5, padding: '4px 8px', fontFamily: FONT_NUM, whiteSpace: 'nowrap' }}>{fmt(c.value, kr.unit)}</td>
-                    <td style={{ fontSize: 12.5, padding: '4px 8px' }}>{c.note || ''}</td>
-                    <td style={{ fontSize: 12.5, padding: '4px 8px', whiteSpace: 'nowrap' }}>{nameOf(c.byUid)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 6 }}>
+                <thead>
+                  <tr>{['Date', 'Value', 'Note', 'By', ...(canOwner ? [''] : [])].map((h, i) => <th key={h || i} style={{ textAlign: 'left', fontWeight: 600, fontSize: 11.5, color: TOK.muted, padding: '4px 8px', borderBottom: '1px solid ' + TOK.line }}>{h}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {history.map((c, i) => {
+                    const voided = c.voided === true;
+                    const cell = { fontSize: 12.5, padding: '4px 8px', ...(voided ? { textDecoration: 'line-through', color: TOK.muted } : null) };
+                    return (
+                      <tr key={c.id || i} title={voided ? 'Voided by the Owner: not counted' : undefined}>
+                        <td style={{ ...cell, fontFamily: FONT_NUM, whiteSpace: 'nowrap' }}>{c.date}</td>
+                        <td style={{ ...cell, fontFamily: FONT_NUM, whiteSpace: 'nowrap' }}>{fmt(c.value, kr.unit)}</td>
+                        <td style={{ ...cell, overflowWrap: 'anywhere' }}>{typeof c.note === 'string' ? c.note : ''}</td>
+                        <td style={cell}>{nameOf(c.byUid)}</td>
+                        {canOwner && (
+                          <td style={{ fontSize: 12, padding: '4px 8px', whiteSpace: 'nowrap' }}>
+                            {voided ? <span style={{ color: TOK.muted }}>Voided</span> : (
+                              <button type="button" style={{ ...btn, padding: '2px 8px', fontSize: 12 }} disabled={busy || !c.id}
+                                onClick={() => voidOne(kr, c)} aria-label={`Void check-in of ${c.date}`}>Void</button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </details>
       </div>
@@ -336,7 +371,7 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
   };
 
   return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', fontFamily: FONT_STACK, color: TOK.ink }}>
+    <div style={{ flex: 1, overflowY: 'auto', padding: 16, fontFamily: FONT_STACK, color: TOK.ink }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: TOK.muted }}>Year
           <select style={field} value={year} onChange={(e) => { setYear(Number(e.target.value)); setDraft(null); setCheckIn(null); }}>

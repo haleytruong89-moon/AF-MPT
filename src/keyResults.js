@@ -3,7 +3,7 @@
 import { isValidYear } from './workStructure.js';
 
 /**
- * @typedef {{id:string,date:string,value:number,note:string,byUid:string}} CheckIn
+ * @typedef {{id:string,date:string,value:number,note:string,byUid:string,voided?:boolean}} CheckIn
  * @typedef {{id:string,year:number,name:string,ownerUid:string,unit:string,baseline:number,target:number,
  *   direction:'up'|'down',checkIns:CheckIn[],status:'on_track'|'at_risk'|'off_track'|null,
  *   functionKeys:string[],workstreamIds:string[],creditPool:number,outcome:null|'met'|'not_met',archived:boolean}} KR
@@ -13,6 +13,10 @@ import { isValidYear } from './workStructure.js';
 export const KR_STATUSES = ['on_track', 'at_risk', 'off_track'];
 export const KR_OUTCOMES = ['met', 'not_met'];
 export const KR_DIRECTIONS = ['up', 'down'];
+// Bounds shared with firestore.rules (krDocOk / krCheckInWith).
+export const MAX_CHECKINS = 400;
+export const CHECKIN_NOTE_MAX = 1000;
+export const CHECKIN_ID_MAX = 64;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isStrList = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string');
@@ -46,12 +50,12 @@ export function validateKR(kr) {
   return null;
 }
 
-/** Latest check-in by date (ties: the one added last), or null. */
+/** Latest check-in by date (ties: the one added last), voided entries ignored, or null. */
 export function latestCheckIn(kr) {
   const list = Array.isArray(kr?.checkIns) ? kr.checkIns : [];
   let best = null;
   for (const c of list) {
-    if (!c || typeof c.date !== 'string' || !isNum(c.value)) continue;
+    if (!c || c.voided === true || typeof c.date !== 'string' || !isNum(c.value)) continue;
     if (!best || c.date >= best.date) best = c;
   }
   return best;
@@ -94,4 +98,32 @@ export function mergeKrStatus(serverStatus, formStatus, baseStatus) {
   const norm = (s) => (s == null ? null : s);
   if (baseStatus === undefined) return norm(formStatus);
   return norm(formStatus) !== norm(baseStatus) ? norm(formStatus) : norm(serverStatus);
+}
+
+/**
+ * Problem with a check-in date for a KR of `year`, or null. The date must be 'YYYY-MM-DD',
+ * inside the KR's year and not after `today` ('YYYY-MM-DD', VN). Rules check format + year only.
+ */
+export function checkInDateError(date, year, today) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Choose a date.';
+  if (!date.startsWith(`${year}-`)) return `The date must be in ${year}.`;
+  if (typeof today === 'string' && date > today) return 'The date cannot be in the future.';
+  return null;
+}
+
+/** Latest date allowed for a check-in on a KR of `year`: today, or 31 Dec of the year if earlier. */
+export function checkInMaxDate(year, today) {
+  const end = `${year}-12-31`;
+  return today < end ? today : end;
+}
+
+/**
+ * Owner correction: the check-in list with entry `id` marked voided (kept, shown struck through,
+ * not counted). null when the entry is missing or already voided.
+ */
+export function voidCheckInList(list, id) {
+  const arr = Array.isArray(list) ? list : [];
+  const i = arr.findIndex((c) => c && c.id === id);
+  if (i < 0 || arr[i].voided === true) return null;
+  return arr.map((c, j) => (j === i ? { ...c, voided: true } : c));
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateKR, krProgress, sharesValid, latestCheckIn, newKrId, mergeKrStatus } from '../../src/keyResults.js';
+import { validateKR, krProgress, sharesValid, latestCheckIn, newKrId, mergeKrStatus, checkInDateError, checkInMaxDate, voidCheckInList } from '../../src/keyResults.js';
 
 const ci = (date, value, byUid = 'u1') => ({ id: `c_${date}`, date, value, note: '', byUid });
 const kr = (over = {}) => ({
@@ -91,5 +91,33 @@ describe('mergeKrStatus', () => {
   });
   it('no base known: the form status is written', () => {
     expect(mergeKrStatus('at_risk', 'on_track', undefined)).toBe('on_track');
+  });
+});
+
+describe('fix wave: voided check-ins and date bounds', () => {
+  it('latestCheckIn and krProgress ignore voided entries', () => {
+    const k = kr({ checkIns: [ci('2027-02-01', 8), { ...ci('2072-02-01', 5), voided: true }] });
+    expect(latestCheckIn(k).value).toBe(8);
+    expect(krProgress(k)).toBe(40);
+    expect(krProgress(kr({ checkIns: [{ ...ci('2027-02-01', 5), voided: true }] }))).toBeNull();
+  });
+  it('checkInDateError: format, year, not in the future', () => {
+    expect(checkInDateError('2027-03-01', 2027, '2027-06-01')).toBeNull();
+    expect(checkInDateError('', 2027, '2027-06-01')).toMatch(/Choose/);
+    expect(checkInDateError('2072-02-01', 2027, '2027-06-01')).toMatch(/in 2027/);
+    expect(checkInDateError('2027-07-01', 2027, '2027-06-01')).toMatch(/future/);
+  });
+  it('checkInMaxDate: today, capped at 31 Dec of the KR year', () => {
+    expect(checkInMaxDate(2027, '2027-06-01')).toBe('2027-06-01');
+    expect(checkInMaxDate(2026, '2027-06-01')).toBe('2026-12-31');
+  });
+  it('voidCheckInList marks one entry; missing or already voided -> null', () => {
+    const list = [ci('2027-01-01', 9), { ...ci('2027-02-01', 8), id: 'x' }];
+    const out = voidCheckInList(list, 'x');
+    expect(out[1]).toMatchObject({ id: 'x', voided: true });
+    expect(out[0]).toBe(list[0]);
+    expect(list[1].voided).toBeUndefined();
+    expect(voidCheckInList(out, 'x')).toBeNull();
+    expect(voidCheckInList(list, 'nope')).toBeNull();
   });
 });
