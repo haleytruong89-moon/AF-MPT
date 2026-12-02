@@ -53,8 +53,8 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 ## Tiếp theo
 
 1. HOD chạy checklist phần 1, 2, 3–5 + smoke test wave 3; xác nhận lựa chọn tạm; đọc glossary → onboard.
-3. Đã xong 02/12: phần 3–5 lên production (#96, #98, #100, #101; rules F 14:20, G 14:39).
-2. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
+2. Đã xong 02/12: phần 3–5 lên production (#96, #98, #100, #101; rules F 14:20, G 14:39).
+3. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
 
 ## Câu hỏi mở chờ HOD
 
