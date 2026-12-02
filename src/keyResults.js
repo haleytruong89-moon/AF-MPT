@@ -205,3 +205,41 @@ export function suggestSplit(kr, projects, { uidOf = () => null } = {}) {
   const shares = roundShares(weightByUid);
   return { shares, basis, unmapped, reason: Object.keys(shares).length ? null : 'unmapped' };
 }
+
+// ─── Task 6: KR credit (R-n) ───
+const splitOf = (splits, krId) => (splits instanceof Map ? splits.get(krId) : splits?.[krId]) || null;
+const r1 = (n) => Math.round(n * 10) / 10;
+const sameYear = (kr, year) => kr && Number(kr.year) === Number(year);
+
+/**
+ * KR credit by person for `year`: Map<uid, Array<{ krId, name, cp }>>. Counts only KRs of that
+ * year, not archived, outcome 'met', whose split is locked (sharesLocked true); cp = krCp(pool, pct).
+ * splits: Map or object krId -> split (null / missing = no split). People with cp 0 are left out.
+ */
+export function krCreditFor(krs, splits, year) {
+  const out = new Map();
+  for (const kr of Array.isArray(krs) ? krs : []) {
+    if (!sameYear(kr, year) || kr.archived === true || kr.outcome !== 'met') continue;
+    const s = splitOf(splits, kr.id);
+    if (!s || s.sharesLocked !== true || !s.shares || typeof s.shares !== 'object') continue;
+    for (const [uid, pct] of Object.entries(s.shares)) {
+      const cp = krCp(kr.creditPool, pct);
+      if (!uid || !(cp > 0)) continue;
+      if (!out.has(uid)) out.set(uid, []);
+      out.get(uid).push({ krId: kr.id, name: kr.name || '', cp });
+    }
+  }
+  return out;
+}
+
+/** KRs of `year` (not archived) met but without a locked split: [{ krId, name }] (year close refuses). */
+export function krUnlockedMet(krs, splits, year) {
+  return (Array.isArray(krs) ? krs : [])
+    .filter((kr) => sameYear(kr, year) && kr.archived !== true && kr.outcome === 'met' && splitOf(splits, kr.id)?.sharesLocked !== true)
+    .map((kr) => ({ krId: kr.id, name: kr.name || '' }));
+}
+
+/** Sum of a KR credit list ({ cp }[]), 1 decimal. */
+export function krTotal(list) {
+  return r1((Array.isArray(list) ? list : []).reduce((s, x) => s + (Number(x?.cp) || 0), 0));
+}

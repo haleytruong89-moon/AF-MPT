@@ -141,3 +141,15 @@ export async function saveSplit(krId: string, split: KRSplit): Promise<void> {
     updatedAt: serverTimestamp(),
   });
 }
+
+/**
+ * Owner (Task 6, R-n): the KRs of a year and the split of each met, non-archived KR, for KR
+ * credit and the year-close check. Throws when a read fails (callers must not treat a failed
+ * read as "no KR credit").
+ */
+export async function loadKrCreditInputs(year: number): Promise<{ krs: KR[]; splits: Record<string, KRSplit | null> }> {
+  const krs = await loadKeyResults(year);
+  const met = krs.filter((k) => k.outcome === 'met' && k.archived !== true);
+  const got = await Promise.all(met.map(async (k) => [k.id, await loadSplit(k.id)] as const));
+  return { krs, splits: Object.fromEntries(got) };
+}
