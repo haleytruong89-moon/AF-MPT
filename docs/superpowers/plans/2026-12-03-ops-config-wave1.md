@@ -483,6 +483,7 @@ Spec §3.4. Branch `feat/ops-d-backup`.
 - `App.jsx backupJson` (`~15176`): use it; confirm dialog with estimated reads first.
 - `docs/runbooks/backup-format-2.md`: sections and how each is restored today.
 - Tests: pure shaping function unit-tested with fake snapshots; emulator test that the Owner can read every collection the backup reads.
+- As built: pure `src/backupFull.js` (`buildBackup`, `withoutSecrets`, `projectAccessOf`, `backupReadEstimate`); Firestore reads in the shim (`countActivityV2`, `loadActivityAllV2` paged by 500, `collectBackupExtras`); format 1 keys kept first so in-app Restore and p2-restore read the file unchanged. Tests BK-1..4, rules W12-1..3. Runbook `docs/runbooks/backup-format-2.md`.
 
 ## PR E — Workspace settings (outline)
 
