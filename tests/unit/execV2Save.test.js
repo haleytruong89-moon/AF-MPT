@@ -107,7 +107,17 @@ describe('executeV2Save', () => {
     const { fs, store, TS } = fakeFs({ [P]: { schemaVersion: 2, name: 'a', gone: 1, keep: 2 } });
     const r = await executeV2Save(fs, ctx({ batches: [], metaPatch: { name: 'b', gone: DELETE_FIELD } }));
     expect(r).toMatchObject({ status: 'ok', metaWritten: true });
-    expect(store.get(P)).toEqual({ schemaVersion: 2, name: 'b', keep: 2, updatedAt: TS });
+    expect(store.get(P)).toEqual({ schemaVersion: 2, name: 'b', keep: 2, updatedAt: TS, changedAt: TS });
+  });
+
+  it('B-1 every batch stamps changedAt on the project doc (ops wave 1 B, review 03/12 R1)', async () => {
+    const { fs, store, TS } = fakeFs({ [P]: { schemaVersion: 2 }, [`${P}/tasks/t1`]: { version: 1 } });
+    const r = await executeV2Save(fs, ctx({ batches: [
+      [{ kind: 'tasks', op: 'update', id: 't1', data: { a: 1 }, expectVersion: 1 }],
+      [{ kind: 'tasks', op: 'update', id: 't1', data: { a: 2 }, expectVersion: 2 }],
+    ], metaPatch: null }));
+    expect(r.status).toBe('ok');
+    expect(store.get(P)).toEqual({ schemaVersion: 2, changedAt: TS });
   });
 
   it('Ruling X: follow-up batches run as their own transactions, in order', async () => {

@@ -19,6 +19,9 @@
 //     updatedBy, updatedAt;
 //   - create: conflict if the doc exists; set data (version 1) + updatedBy, updatedAt;
 //   - delete: skipped if the doc is already gone; conflict on a version mismatch.
+// Ops wave 1 B (review 03/12 R1): every batch also sets changedAt on the project doc, so
+// other tabs re-read only projects whose stamp moved (changeStamp.js). Rules let any
+// reader of the project write that one key, with request.time.
 // metaPatch (batch 1 only): tx.update on the project doc + updatedAt. Dotted keys
 // (programMeta.<id>.<field>) are field paths, so only those nested fields change.
 // A conflict writes nothing in that batch. Rules denial of any write fails the whole
@@ -114,8 +117,10 @@ export async function executeV2Save(fs, { db, wid, pid, uid, plan }) {
         let metaOut = plan?.metaPatch;
         if (i === 0 && meta) {
           const merged = overlayLiveRoles(projectSnap.data()?.programMeta, plan.metaPatch.programMeta);
-          tx.update(projectRef, { ...meta, ...(merged ? { programMeta: merged } : {}), updatedAt: now });
+          tx.update(projectRef, { ...meta, ...(merged ? { programMeta: merged } : {}), updatedAt: now, changedAt: now });
           if (merged) metaOut = { ...plan.metaPatch, programMeta: merged };
+        } else {
+          tx.update(projectRef, { changedAt: now });
         }
         return { conflict: false, out, metaOut };
       });

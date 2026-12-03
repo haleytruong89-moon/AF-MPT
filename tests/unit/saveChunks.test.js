@@ -177,7 +177,8 @@ function fakeFs(store, { failOn = null } = {}) {
       const tx = {
         async get(path) { const d = store.get(path); return { exists: () => d !== undefined, data: () => (d ? { ...d } : undefined) }; },
         set(path, data) { staged.push([path, data]); return tx; },
-        update() { throw new Error('unexpected update'); },
+        // Ops wave 1 B: every transaction stamps changedAt on the project doc.
+        update(path, data) { staged.push([path, { ...(store.get(path) || {}), ...data }]); return tx; },
         delete() { throw new Error('unexpected delete'); },
       };
       const out = await fn(tx);

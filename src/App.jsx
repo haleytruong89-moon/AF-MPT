@@ -65,7 +65,9 @@ import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, 
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
 import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
-import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2 } from './storage-shim';
+import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays } from './storage-shim';
+import { changedSince, keepStamps } from './changeStamp.js';
+import { usageLevel, SPARK_DAILY_READS, activityLoadIds } from './usageCounter.js';
 import { MeContext } from './components/meContext';
 import { RecurringModal } from './components/RecurringModal';
 import { KeyResultsView } from './components/KeyResultsView';
@@ -7981,28 +7983,44 @@ function PICDetailModal({ metrics, onClose }) {
   );
 }
 
-// W3-D2: the full activity log across projects (Owner), filterable. Reads each project's
-// log on open (the same read as the Dashboard: newest 500 per project).
+// W3-D2: the full activity log across projects (Owner), filterable (newest 500 per project).
+// Ops wave 1 B (review 03/12 R1): reads only the project filtered on, or the first
+// ACTIVITY_WINDOW_STEP projects of All projects, more on request; lists already read are kept.
+const ACTIVITY_WINDOW_STEP = 5;
 function ActivityLogModal({ projects, projectIds, initialProjectId = '', onClose }) {
-  const [state, setState] = useState({ loading: true, entries: [], failed: [] });
   const [f, setF] = useState({ projectId: initialProjectId || '', person: '', type: '', from: '', to: '', text: '' });
   const [limit, setLimit] = useState(200);
+  const [shown, setShown] = useState(ACTIVITY_WINDOW_STEP);
+  const [lists, setLists] = useState({}); // pid -> entries[] | null (failed)
   const ids = useMemo(() => (projectIds || []).filter((pid) => projects?.[pid]), [projectIds, projects]);
+  const loadIds = useMemo(() => activityLoadIds(ids, f.projectId, shown), [ids, f.projectId, shown]);
   useEffect(() => {
     let cancelled = false;
+    const missing = loadIds.filter((pid) => !(pid in lists));
+    if (!missing.length) return undefined;
     (async () => {
-      const lists = await Promise.all(ids.map((pid) => loadActivityStrict(pid).catch(() => null)));
+      const got = await Promise.all(missing.map((pid) => loadActivityStrict(pid).catch(() => null)));
       if (cancelled) return;
-      const entries = [];
-      const failed = [];
-      ids.forEach((pid, i) => {
-        if (!lists[i]) { failed.push(projects[pid]?.name || pid); return; }
-        for (const e of lists[i]) entries.push({ ...e, projectId: pid });
+      setLists((cur) => {
+        const next = { ...cur };
+        missing.forEach((pid, i) => { next[pid] = got[i]; });
+        return next;
       });
-      setState({ loading: false, entries, failed });
     })();
     return () => { cancelled = true; };
-  }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loadIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const state = useMemo(() => {
+    const entries = [];
+    const failed = [];
+    let loading = false;
+    for (const pid of loadIds) {
+      if (!(pid in lists)) { loading = true; continue; }
+      if (!lists[pid]) { failed.push(projects[pid]?.name || pid); continue; }
+      for (const e of lists[pid]) entries.push({ ...e, projectId: pid });
+    }
+    return { loading, entries, failed };
+  }, [loadIds, lists, projects]);
+  const notRead = f.projectId ? 0 : Math.max(0, ids.length - shown);
   const types = useMemo(() => activityTypes(state.entries), [state.entries]);
   const rows = useMemo(() => filterActivity(state.entries, { ...f, types: f.type ? [f.type] : [] }), [state.entries, f]);
   const set = (k) => (e) => { setF((cur) => ({ ...cur, [k]: e.target.value })); setLimit(200); };
@@ -8041,6 +8059,12 @@ function ActivityLogModal({ projects, projectIds, initialProjectId = '', onClose
       )}
       {!state.loading && rows.length > limit && (
         <div style={{ marginTop: 8 }}><Btn size="sm" variant="ghost" onClick={() => setLimit((n) => n + 200)}>Show more</Btn></div>
+      )}
+      {!state.loading && notRead > 0 && (
+        <div style={{ marginTop: 8, fontSize: 12, color: TOK.muted, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>Showing {shown} of {ids.length} projects. Pick a project above, or</span>
+          <Btn size="sm" variant="ghost" onClick={() => setShown((n) => n + ACTIVITY_WINDOW_STEP)}>Load {Math.min(ACTIVITY_WINDOW_STEP, notRead)} more projects</Btn>
+        </div>
       )}
     </Modal>
   );
@@ -13460,6 +13484,9 @@ export default function App() {
   saveStateRef.current = saveState;
   // W3-B3 (M3): when projects were last read (boot load / focus reload); 0 = not loaded yet.
   const lastLoadAt = useRef(0);
+  // Ops wave 1 B (review 03/12 R1): change stamps of the projects as of the last meta read.
+  const stampsRef = useRef({});
+  const [usageToday, setUsageToday] = useState(null); // Owner: approximate reads today
   const { dialog, api: dialogs, close: closeDialog } = useDialogs();
 
   // Roster of @mention-able teammates: derived from PICs + check-in/update authors + project teamMembers list + RBAC members (from user directory)
@@ -13479,6 +13506,8 @@ export default function App() {
         return;
       }
       let m = boot.meta;
+      stampsRef.current = (m && m.stamps) || {};
+      startUsageCounter();
       const localUser = await sgetLocal(K.userLocal);
 
       if (boot.status === 'missing') {
@@ -13571,6 +13600,21 @@ export default function App() {
   // claims are no longer accepted; Firestore rules enforce the same.
   const verifiedEmail = authUser?.email || authorEmail || null;
   const isOwner = isWorkspaceOwner(meta, authUser?.uid, verifiedEmail);
+  // Ops wave 1 B (review 03/12 R1): Owner sees today's approximate reads when they get close to the Spark limit.
+  useEffect(() => {
+    if (!isOwner) { setUsageToday(null); return undefined; }
+    let alive = true;
+    let last = 0;
+    const load = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 10 * 60 * 1000) return;
+      last = Date.now();
+      const day = todayVN();
+      loadUsageDays([day]).then((r) => { if (alive) setUsageToday(r[day] ?? 0); });
+    };
+    load();
+    document.addEventListener('visibilitychange', load);
+    return () => { alive = false; document.removeEventListener('visibilitychange', load); };
+  }, [isOwner]);
   // P4: UI tier decides visible tabs and landing view (rules stay the authority).
   const tier = useMemo(() => uiTier({ isOwner, projects, uid: authUser?.uid || null }), [isOwner, projects, authUser?.uid]);
   // Audit 25/11 wave 2 (R3): scope when a project is opened. Managers default to their program;
@@ -13901,7 +13945,9 @@ export default function App() {
         // M5: loaded closed projects are re-read only when one is open or the view needs every project.
         const loadedIds = ids.filter((pid) => projectsRef.current[pid]
           && (!isClosedProject(projectsRef.current[pid]) || pid === currentIdRef.current || needsAllProjects(viewRef.current)));
-        const reads = await Promise.all(loadedIds.map((pid) => peekProject(pid)));
+        // Ops wave 1 B: only projects whose change stamp moved since the last meta read.
+        const changed = new Set(changedSince(stampsRef.current, boot.meta.stamps, loadedIds));
+        const reads = await Promise.all(loadedIds.map((pid) => (changed.has(pid) ? peekProject(pid) : null)));
         // Synchronous: a project with a queued / held save, or a write that started while
         // the read was in flight (commit() false), keeps its local copy and the shim state
         // its edits are based on. Failed reads keep the old copy too.
@@ -13913,6 +13959,8 @@ export default function App() {
           try { parsed = JSON.parse(r.value); } catch { return; }
           if (r.commit()) fresh[pid] = ensureProjectRaid(parsed);
         });
+        // Current now: unchanged ones and the ones just re-read; a failed / held re-read keeps its old stamp.
+        stampsRef.current = keepStamps(stampsRef.current, boot.meta.stamps || {}, loadedIds.filter((pid) => !changed.has(pid) || fresh[pid]));
         setProjects((prev) => {
           const next = {};
           for (const pid of ids) {
@@ -13925,7 +13973,10 @@ export default function App() {
         // S13: a project shared with me or reopened since the last load is loaded now (not closed ones).
         const closedNow = new Set(boot.meta.closedIds || []);
         const newOpen = ids.filter((pid) => !projectsRef.current[pid] && !closedNow.has(pid));
-        if (newOpen.length) await ensureLoaded(newOpen, { skipFailed: true });
+        if (newOpen.length) {
+          await ensureLoaded(newOpen, { skipFailed: true });
+          stampsRef.current = keepStamps(stampsRef.current, boot.meta.stamps || {}, newOpen);
+        }
       } catch (e) {
         console.warn('[focus reload] failed', e);
       } finally {
@@ -15391,6 +15442,12 @@ export default function App() {
                 <Btn size="sm" onClick={retryFailedLoads}>Retry</Btn>
               </div>
             ))}
+          </div>
+        )}
+
+        {isOwner && !impersonatingAs && usageToday != null && usageLevel(usageToday) !== 'ok' && (
+          <div role="status" style={{ padding: '8px 16px', background: usageLevel(usageToday) === 'red' ? TOK.overdueBg : TOK.inprogBg, color: usageLevel(usageToday) === 'red' ? TOK.overdueFg : TOK.inprogFg, borderBottom: '1px solid ' + TOK.line, fontSize: 12.5 }}>
+            Firestore reads today: about {usageToday.toLocaleString('en-US')} of {SPARK_DAILY_READS.toLocaleString('en-US')} (free plan limit). Above the limit the app stops loading for everyone until the daily reset. Check Firebase Console → Usage for the exact figure.
           </div>
         )}
 

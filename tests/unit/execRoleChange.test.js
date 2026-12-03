@@ -64,7 +64,7 @@ describe('executeRoleChange', () => {
     const { fs, store, TS, updates } = fakeFs({ [P]: project() });
     const r = await executeRoleChange(fs, ctx({ kind: 'pm', programId: 'prg1', fromUid: 'u_pm', toUid: 'u_new' }));
     expect(r).toEqual({ status: 'ok' });
-    expect(updates).toEqual([[P, { 'programMeta.prg1.pmUid': 'u_new', updatedAt: TS }]]);
+    expect(updates).toEqual([[P, { 'programMeta.prg1.pmUid': 'u_new', updatedAt: TS, changedAt: TS }]]);
     expect(store.get(P).programMeta.prg1).toEqual({ name: 'Program 1', pmUid: 'u_new', deputyUid: null });
   });
 
@@ -72,7 +72,7 @@ describe('executeRoleChange', () => {
     const { fs, updates, TS } = fakeFs({ [P]: project() });
     const r = await executeRoleChange(fs, ctx({ kind: 'deputy', programId: 'prg2', fromUid: null, toUid: 'u_d' }));
     expect(r.status).toBe('ok');
-    expect(updates[0]).toEqual([P, { 'programMeta.prg2.deputyUid': 'u_d', updatedAt: TS }]);
+    expect(updates[0]).toEqual([P, { 'programMeta.prg2.deputyUid': 'u_d', updatedAt: TS, changedAt: TS }]);
 
     const b = fakeFs({ [P]: project() });
     const r2 = await executeRoleChange(b.fs, ctx({ kind: 'pm', programId: 'prg1', fromUid: 'u_pm', toUid: null }));
@@ -128,7 +128,8 @@ describe('executeRoleChange', () => {
       status: 'ok',
       prevVersion: 4, ws: { version: 5, data: { ...ws(), leadUid: 'u_new', version: 5, updatedBy: 'u_pm' } },
     });
-    expect(updates).toEqual([[W1, { leadUid: 'u_new', version: 5, updatedBy: 'u_pm', updatedAt: TS }]]);
+    // Ops wave 1 B: a PM's Sub-PM change also moves the project change stamp (and nothing else).
+    expect(updates).toEqual([[W1, { leadUid: 'u_new', version: 5, updatedBy: 'u_pm', updatedAt: TS }], [P, { changedAt: TS }]]);
     expect(store.get(W1)).toEqual({ ...ws(), leadUid: 'u_new', version: 5, updatedBy: 'u_pm', updatedAt: TS });
   });
 
@@ -173,10 +174,10 @@ describe('executeRoleChange', () => {
     const { fs, updates } = fakeFs({ [P]: project() });
     await executeRoleChange(fs, ctx({ kind: 'pm', programId: 'prg1', fromUid: 'u_pm', toUid: 'u_new' }, { addMemberUid: 'u_new' }));
     expect(updates).toHaveLength(1);
-    expect(Object.keys(updates[0][1]).sort()).toEqual(['memberIds', 'memberUids', 'programMeta.prg1.pmUid', 'roles.u_new', 'updatedAt']);
+    expect(Object.keys(updates[0][1]).sort()).toEqual(['changedAt', 'memberIds', 'memberUids', 'programMeta.prg1.pmUid', 'roles.u_new', 'updatedAt']);
   });
 
-  it('addMemberUid: existing roles entry is not overwritten; already a member -> no project write', async () => {
+  it('addMemberUid: existing roles entry is not overwritten; already a member -> no member write', async () => {
     const a = fakeFs({ [P]: project({ roles: { u_owner: 'owner', u_new: 'editor' } }), [W1]: ws() });
     await executeRoleChange(a.fs, ctx({ kind: 'lead', programId: 'prg1', wsId: 'w1', fromUid: 'u_lead', toUid: 'u_new' }, { addMemberUid: 'u_new' }));
     const upd = a.updates.find(([p]) => p === P)[1];
@@ -185,7 +186,8 @@ describe('executeRoleChange', () => {
 
     const b = fakeFs({ [P]: project(), [W1]: ws() });
     await executeRoleChange(b.fs, ctx({ kind: 'lead', programId: 'prg1', wsId: 'w1', fromUid: 'u_lead', toUid: 'u_pm' }, { addMemberUid: 'u_pm' }));
-    expect(b.updates.map(([p]) => p)).toEqual([W1]);
+    // No member write; only the change stamp touches the project doc (ops wave 1 B).
+    expect(b.updates.map(([p, d]) => [p, Object.keys(d)])).toEqual([[W1, ['leadUid', 'version', 'updatedBy', 'updatedAt']], [P, ['changedAt']]]);
   });
 
   it('permission-denied -> denied; other errors -> error', async () => {

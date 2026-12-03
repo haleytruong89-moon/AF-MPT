@@ -26,9 +26,10 @@ import {
   collection,
   query,
   where,
-  getDoc,
-  getDocs,
+  getDoc as fsGetDoc,
+  getDocs as fsGetDocs,
   setDoc,
+  increment,
   serverTimestamp,
   runTransaction,
   deleteField,
@@ -49,12 +50,54 @@ import { buildDirectoryIndex } from './directory';
 import { activityDocFor, activityEntryFromDoc } from './activityDoc';
 import { executeRoleChange, wsCacheAfterRoleChange, executeCoordinatorChange } from './execRoleChange';
 import type { UserProfile } from './types';
+import { createUsageCounter } from './usageCounter';
+import { stampOf } from './changeStamp';
 
 const WORKSPACE = 'main';
 const META_REF = () => doc(db, 'workspaces', WORKSPACE);
 const PROJECTS_COL = () => collection(db, 'workspaces', WORKSPACE, 'projects');
 const PROJECT_REF = (pid: string) => doc(db, 'workspaces', WORKSPACE, 'projects', pid);
 const ACTIVITY_REF = (pid: string) => doc(db, 'workspaces', WORKSPACE, 'activity', pid);
+
+// Ops wave 1 B (review 03/12 R1): approximate document reads of this client, added to
+// workspaces/main/usage/{VN day} with increment() every 5 minutes and when the tab is
+// hidden. Counted here only (the shim does almost all reads); a failed flush retries.
+const usage = createUsageCounter({
+  flush: (day: string, n: number) => setDoc(doc(db, 'workspaces', WORKSPACE, 'usage', day), { reads: increment(n), updatedAt: serverTimestamp() }, { merge: true }),
+});
+const getDoc: typeof fsGetDoc = (async (ref: Parameters<typeof fsGetDoc>[0]) => {
+  const snap = await fsGetDoc(ref);
+  usage.add(1);
+  return snap;
+}) as typeof fsGetDoc;
+const getDocs: typeof fsGetDocs = (async (q: Parameters<typeof fsGetDocs>[0]) => {
+  const snap = await fsGetDocs(q);
+  usage.add(Math.max(1, snap.size));
+  return snap;
+}) as typeof fsGetDocs;
+let usageWired = false;
+/** Starts the periodic flush (App calls it once after sign-in). */
+export function startUsageCounter(): void {
+  if (usageWired || typeof window === 'undefined') return;
+  usageWired = true;
+  window.setInterval(() => { void usage.maybeFlush(); }, 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void usage.flushNow(); });
+}
+/** Owner: reads recorded for the given VN days ('YYYY-MM-DD'); missing day = 0. */
+export async function loadUsageDays(days: string[]): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  await Promise.all(days.map(async (d) => {
+    try {
+      const snap = await getDoc(doc(db, 'workspaces', WORKSPACE, 'usage', d));
+      const n = snap.exists() ? (snap.data() as { reads?: unknown }).reads : 0;
+      out[d] = typeof n === 'number' ? n : 0;
+    } catch (e) {
+      console.warn('[usage] read failed', d, e);
+      out[d] = 0;
+    }
+  }));
+  return out;
+}
 
 const LS_PREFIX = 'afmpt:';
 const ACTIVITY_CAP = 500;
@@ -596,8 +639,11 @@ window.storage = {
         const names: Record<string, string> = {};
         // S13: closed projects are listed but not loaded at start (App loads them on demand).
         const closedIds: string[] = [];
+        // Ops wave 1 B: change stamp per project (updatedAt|changedAt) for the focus reload.
+        const stamps: Record<string, string> = {};
         for (const { id, data: dd } of await listProjectDocs(user.uid)) {
           projectIds.push(id);
+          stamps[id] = stampOf(dd);
           if (typeof dd.name === 'string') names[id] = dd.name;
           if (dd.lifecycle === 'closed') closedIds.push(id);
         }
@@ -624,6 +670,7 @@ window.storage = {
             projectIds,
             names,
             closedIds,
+            stamps,
             currentProjectId: validCurrent,
           }),
           shared: true,
@@ -717,12 +764,14 @@ window.storage = {
           projectIds: _pids,
           names: _names,
           closedIds: _closedIds,
+          stamps: _stamps,
           currentProjectId: incomingCurrent,
           ...rest
         } = incoming;
         void _pids;
         void _names;
         void _closedIds;
+        void _stamps;
         if (typeof incomingCurrent === 'string' && incomingCurrent) {
           try {
             localStorage.setItem(LS_PREFIX + currentProjectKey(user.uid), incomingCurrent);
