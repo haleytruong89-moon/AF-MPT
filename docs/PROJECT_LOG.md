@@ -64,6 +64,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 02/12/2026: danh sách phòng / loại yêu cầu Add-hoc chỉnh được trong app (Owner, ⋯ → Add-hoc lists…, lưu `workspaces/main.config.adhocLists`; ẩn thay xóa; không đổi rules). HOD chốt: KR như cũ, công suất 150 h (#103), giờ quá hạn tính tháng hiện tại.
 - 02/12/2026: #101 (tải theo giờ) merged → **phần 3–5 xong trên production**. Còn: checklist, xác nhận lựa chọn tạm, glossary, onboard.
 - 02/12/2026: #100 (chia credit KR) merged. PR I (tải theo giờ) mở — PR cuối của phần 3–5.
 - 02/12/2026 14:39: #98 (Key Results) + #99 (biểu đồ Coaching giãn chữ, 0% khi chưa đủ dữ liệu) merged; rules G publish (ruleset `3e9bb324…`, hoàn tác về `29c50915…`). PR H mở.

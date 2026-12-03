@@ -4,7 +4,8 @@
 import { useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { TOK, FONT_STACK, FONT_NUM } from '../theme.js';
-import { REQUEST_TYPES, REQUESTER_DEPTS, CAUSES, UNSPECIFIED, adhocReview, labelOf, processLabel, caseListRows } from '../adhoc.js';
+import { currentAdhocLists } from '../adhocLists.js';
+import { CAUSES, UNSPECIFIED, adhocReview, labelOf, processLabel, caseListRows } from '../adhoc.js';
 import { isValidYear } from '../workStructure.js';
 
 const th = { textAlign: 'left', fontWeight: 600, fontSize: 11.5, color: TOK.muted, padding: '5px 8px', borderBottom: '1px solid ' + TOK.line, whiteSpace: 'nowrap' };
@@ -78,8 +79,8 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 14 }}>
-          <Breakdown title="Request type" bucket={review.byType} labelFn={(c) => labelOf(REQUEST_TYPES, c)} />
-          <Breakdown title="Requesting dept" bucket={review.byRequester} labelFn={(c) => labelOf(REQUESTER_DEPTS, c)} />
+          <Breakdown title="Request type" bucket={review.byType} labelFn={(c) => labelOf(currentAdhocLists().requestTypes, c)} />
+          <Breakdown title="Requesting dept" bucket={review.byRequester} labelFn={(c) => labelOf(currentAdhocLists().departments, c)} />
           <Breakdown title="Cause" bucket={review.byCause} labelFn={(c) => labelOf(CAUSES, c)} />
           <Breakdown title="Process" bucket={review.byProcess} labelFn={processLabel} />
         </div>
@@ -103,8 +104,8 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
               {review.cases.map((c) => (
                 <tr key={c.wsId}>
                   <td style={td}>{c.name}{c.adhoc?.planNextYear && <span style={{ marginLeft: 6, fontSize: 11, color: TOK.programFg }}>· plan next year</span>}</td>
-                  <td style={{ ...td, color: c.adhoc ? TOK.ink : TOK.danger }}>{c.adhoc ? labelOf(REQUEST_TYPES, c.adhoc.requestType) : 'Case details missing'}</td>
-                  <td style={td}>{labelOf(REQUESTER_DEPTS, c.adhoc?.requesterDept)}</td>
+                  <td style={{ ...td, color: c.adhoc ? TOK.ink : TOK.danger }}>{c.adhoc ? labelOf(currentAdhocLists().requestTypes, c.adhoc.requestType) : 'Case details missing'}</td>
+                  <td style={td}>{labelOf(currentAdhocLists().departments, c.adhoc?.requesterDept)}</td>
                   <td style={num}>{fmtH(c.hours)}</td>
                   <td style={num}>{c.onTime}</td>
                   <td style={{ ...num, color: c.late ? TOK.danger : TOK.ink }}>{c.late}</td>
