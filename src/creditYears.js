@@ -5,17 +5,13 @@
 //  - earned in year Y = cp of tasks Completed in Y; remaining = cp of open tasks, in the
 //    current year only; 'lifetime' = every year + remaining.
 //  - project lead: lead pool x (tasks Completed in the period / non-dropped tasks).
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+import { vnYear } from './vnDate.js';
+
+export { vnYear };
 const arr = (v) => (Array.isArray(v) ? v : []);
 const OPEN = new Set(['Planned', 'InProgress', 'Submitted']);
 
 export const LIFETIME = 'lifetime';
-
-/** Calendar year of an ISO time in Vietnam, or null. */
-export function vnYear(iso) {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? null : new Date(t + VN_OFFSET_MS).getUTCFullYear();
-}
 
 /** Year a closed task counts in (null when unknown). */
 export function closeYearOf(task, project) {

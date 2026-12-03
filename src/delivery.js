@@ -2,6 +2,8 @@
 // approval, overdue, closed this year on time / late. No credit points (Q2). Pure.
 import { isOverdueTask } from './taskStatus.js';
 import { vnYear } from './creditYears.js';
+import { handInDateOf } from './coaching.js';
+import { vnDate } from './vnDate.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const DAY = 24 * 60 * 60 * 1000;
@@ -9,22 +11,23 @@ const dayOf = (s) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
   return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
 };
-const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-
 /**
- * Spec definition: closed on = approvedAt (direct close and approval both stamp it).
- * -> { kind: 'on-time' | 'late' | 'no-due' | 'unknown', lateDays, closedOn }
+ * Review 03/12 S1 (HOD Q3 27/11): on time = handed in (handInDateOf) on or before the due date,
+ * by Vietnam calendar day. closedOn stays approvedAt (the credit year).
+ * -> { kind: 'on-time' | 'late' | 'no-due' | 'unknown' | 'approx', lateDays, closedOn, handedInOn }
  */
 export function closeTiming(task) {
   const closed = task?.approvedAt ? new Date(task.approvedAt) : null;
-  if (!closed || Number.isNaN(closed.getTime())) return { kind: 'unknown', lateDays: 0, closedOn: null };
+  if (!closed || Number.isNaN(closed.getTime())) return { kind: 'unknown', lateDays: 0, closedOn: null, handedInOn: null };
+  const handedInOn = handInDateOf(task);
   // G1: a date filled by the backfill from a shared task name or the planned end is right for
   // the year but not for the day: never counted as on time / late.
-  if (task.approvedAtSource && task.approvedAtSource !== 'activity') return { kind: 'approx', lateDays: 0, closedOn: closed };
+  if (task.approvedAtSource && task.approvedAtSource !== 'activity') return { kind: 'approx', lateDays: 0, closedOn: closed, handedInOn };
   const end = dayOf(task.end);
-  if (!end) return { kind: 'no-due', lateDays: 0, closedOn: closed };
-  const late = Math.round((startOfDay(closed) - end) / DAY);
-  return late > 0 ? { kind: 'late', lateDays: late, closedOn: closed } : { kind: 'on-time', lateDays: 0, closedOn: closed };
+  if (!end) return { kind: 'no-due', lateDays: 0, closedOn: closed, handedInOn };
+  const hand = dayOf(vnDate(handedInOn));
+  const late = Math.round((hand - end) / DAY);
+  return late > 0 ? { kind: 'late', lateDays: late, closedOn: closed, handedInOn } : { kind: 'on-time', lateDays: 0, closedOn: closed, handedInOn };
 }
 
 function tasksOf(node) {

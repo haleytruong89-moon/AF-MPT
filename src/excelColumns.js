@@ -2,14 +2,10 @@
 // extra Export Excel columns per task. Pure. Added after the import-template columns, so an
 // exported file still imports.
 const arr = (v) => (Array.isArray(v) ? v : []);
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const HEALTH = { green: 'On track', amber: 'At risk', red: 'Off track' };
+import { vnDate } from './vnDate.js';
 
-/** YYYY-MM-DD of an ISO time in Vietnam (UTC+7), or ''. */
-export function vnDate(iso) {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? '' : new Date(t + VN_OFFSET_MS).toISOString().slice(0, 10);
-}
+export { vnDate };
+const HEALTH = { green: 'On track', amber: 'At risk', red: 'Off track' };
 
 /** nameOf(uid) -> display name. */
 export function extraTaskColumns(task, { nameOf = (u) => u || '' } = {}) {

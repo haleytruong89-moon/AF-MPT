@@ -1,5 +1,6 @@
 // Work structure rules (spec docs/superpowers/specs/2026-11-30-work-structure-design.md): project kind
 // (change / operation), operation year, sidebar grouping, department function list. Pure.
+import { currentYearVN } from './vnDate.js';
 
 export const FUNCTIONS = [
   { key: 'P-01', label: 'General ledger, journals & reconciliations', group: 'A' },
@@ -41,8 +42,7 @@ export function functionLabel(key) {
 export const projectKind = (p) => (p?.kind === 'operation' ? 'operation' : 'change');
 export const creditEnabled = (p) => projectKind(p) !== 'operation';
 
-/** Calendar year at UTC+7. */
-export const currentYearVN = (now) => new Date(now.getTime() + 7 * 3600 * 1000).getUTCFullYear();
+export { currentYearVN };
 
 /**
  * Sidebar grouping, keeping activeIds order. Operation projects with year >= current go to

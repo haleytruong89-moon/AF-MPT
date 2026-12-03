@@ -225,6 +225,12 @@ export function reportFromSnapshot({ year, people = [], projects = [] }) {
   return { totalCp, perPic, perProject, krPerPic };
 }
 
+/** Review 03/12 S2: the one Lifetime rule — closed years frozen, open years live. */
+export function lifetimeReport({ years, closedYears, snapOf, liveOf, liveLifetime }) {
+  if (!closedYears.length) return liveLifetime();
+  return mergeReports(years.map((y) => (closedYears.includes(y) ? snapOf(y) : liveOf(y))));
+}
+
 /** Sum several period reports (one per year) into one: Lifetime with closed years frozen. */
 export function mergeReports(reports) {
   const perProject = new Map();
