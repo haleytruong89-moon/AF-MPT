@@ -8,9 +8,9 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 - 14/10/2026: audit code + bàn giao (`docs/handover/`). Phạm vi: vá an toàn dữ liệu, thiết kế lại phân quyền & định danh (uid), chuẩn bị đa workspace.
 - App: React SPA + Firestore (gói Spark, không backend), deploy Vercel từ `main`, rules deploy qua Rules API sau khi CI emulator xanh.
 
-## Trạng thái hiện tại (02/12/2026)
+## Trạng thái hiện tại (03/12/2026)
 
-- Production: `main` @ `db70dae` (#101). Rules production: ruleset `3e9bb324…` (main @ `e3193ea`, 02/12 14:39).
+- Production: `main` @ `145f47a` (#104). Rules production: ruleset `3e9bb324…` (main @ `e3193ea`, 02/12 14:39).
 - Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
 - Kiểm tra tự động trên nhánh mới nhất (`feat/work-structure-i`): 1174 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI.
 
@@ -30,6 +30,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 | Phần 4 — Key Results + chia credit KR | ✅ Production (#98, #100), rules 02/12 14:39 | HOD chạy checklist phần 3–5 |
 | Phần 5 — tải theo giờ / công suất | ✅ Production (#101) | HOD chạy checklist phần 3–5 |
 | Phần 6 — portal dịch vụ, BOD nhiều workspace | ⏸ Chờ hạ tầng công ty (GitLab / data warehouse) | — |
+| Cấu hình vận hành (Workspace settings, phạm vi báo cáo) | 🔍 Đã rà soát 03/12 | Chờ HOD quyết Q1–Q4, rồi spec |
 | Onboard cả phòng | ⏳ Chưa | Xem "Điều kiện onboard" |
 
 Ước lượng: **code cho phạm vi đã duyệt ~95%** (còn P3.2 / P3.3, C2, phần 6 — đều đã chủ động hoãn); **chạy trên production ~95%** (mọi code đã viết đều đã lên); **sẵn sàng onboard: chưa** — vướng các việc kiểm thử / chốt của HOD bên dưới, không vướng code.
@@ -39,8 +40,9 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 1. ~~Merge + deploy F → G → H → I, publish rules F, G~~ (xong 02/12).
 2. HOD chạy: smoke test wave 3 (`docs/testing/2026-11-17-wave3-smoke-test.md`), checklist phần 1, 2, 3–5 (`docs/testing/2026-11-30-…`, `2026-12-01-…`, `2026-12-02-…`).
 3. HOD proofread glossary (EN + VI).
-4. HOD xác nhận các lựa chọn tạm: danh sách phòng / loại yêu cầu Add-hoc; mọi member xem được KR (bảng chia chỉ Owner); ~~công suất 140 h/tháng~~ → 150 h (HOD 02/12); giờ task quá hạn tính vào tháng hiện tại.
+4. ~~HOD xác nhận các lựa chọn tạm~~ (xong 02/12): danh sách phòng / loại yêu cầu Add-hoc → Owner tự chỉnh trong app (#104); KR như cũ; công suất 150 h (#103); giờ quá hạn tính tháng hiện tại.
 5. Xuất JSON + Excel mọi project trước buổi onboard.
+6. Đợt 1 của bản rà soát 03/12 (mục 2: R1–R4, S1–S4, C1–C5), nếu HOD đồng ý Q3-A.
 
 ### Nợ kỹ thuật đang mở
 
@@ -52,18 +54,21 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Tiếp theo
 
-1. HOD chạy checklist phần 1, 2, 3–5 + smoke test wave 3; xác nhận lựa chọn tạm; đọc glossary → onboard.
-2. Đã xong 02/12: phần 3–5 lên production (#96, #98, #100, #101; rules F 14:20, G 14:39).
-3. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
+1. HOD quyết Q1–Q4 bản rà soát 03/12; đợt 1 (trước onboard): hạn mức đọc, backup đủ, `picUid` người mới, thống nhất "đúng hạn", Workspace settings, visibility.
+2. HOD chạy checklist phần 1, 2, 3–5 (gồm dòng 17 Add-hoc lists) + smoke test wave 3; đọc glossary → onboard.
+3. Đã xong 02/12: phần 3–5 lên production (#96, #98, #100, #101; rules F 14:20, G 14:39).
+4. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
 
 ## Câu hỏi mở chờ HOD
 
+- Q1–Q4 của bản rà soát 03/12 (mục 7).
 - Giả định A1, Q2, Q3, Q6 trong spec phân quyền v2.
-- Các lựa chọn tạm của phần 3–5 (mục 4 ở trên).
 - Khi nào thêm Owner thứ 2 (cần một PR chuẩn bị trước).
 
 ## Nhật ký
 
+- 03/12/2026: rà soát "vận hành nhiều năm không phải sửa code" (`docs/reviews/2026-12-03-config-and-operations-audit.md` + 4 bản chi tiết). Chỉ đọc. Chờ HOD quyết Q1–Q4 (hạn mức đọc, mặc định project đã đóng, thứ tự làm, ngưỡng performance) → rồi mới viết spec.
+- 03/12/2026: #103 (công suất 150 h) + #104 (Owner chỉnh danh sách phòng / loại yêu cầu Add-hoc) merged, production `145f47a`. Không đổi rules. HOD thử dòng 17 checklist phần 3–5.
 - 02/12/2026: danh sách phòng / loại yêu cầu Add-hoc chỉnh được trong app (Owner, ⋯ → Add-hoc lists…, lưu `workspaces/main.config.adhocLists`; ẩn thay xóa; không đổi rules). HOD chốt: KR như cũ, công suất 150 h (#103), giờ quá hạn tính tháng hiện tại.
 - 02/12/2026: #101 (tải theo giờ) merged → **phần 3–5 xong trên production**. Còn: checklist, xác nhận lựa chọn tạm, glossary, onboard.
 - 02/12/2026: #100 (chia credit KR) merged. PR I (tải theo giờ) mở — PR cuối của phần 3–5.
