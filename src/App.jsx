@@ -26,6 +26,7 @@ import { rejectedCloseItem } from './myWorkItems.js';
 import { ownerQueue, QUEUE_LABEL } from './ownerQueue.js';
 import { managerInbox, approvalEvidence, STALE_DAYS, lastTouch } from './managerInbox.js';
 import { personDelivery } from './delivery.js';
+import { vnDate, todayVN } from './vnDate.js';
 import { DEFAULT_CREDIT_POINTS, weightsOverflow, taskCounts, effectiveWeights as getEffectiveWeights, defaultCreditShares as computeDefaultCreditShares, computeProjectCredits, programHasWork, wsHasWork } from './creditCalc.js';
 import { LIFETIME, vnYear, creditRowsForPeriod, creditPeriodYears } from './creditYears.js';
 import { isClosedProject, closePatch, reopenPatch, nextYearName, copyStructure } from './projectLifecycle.js';
@@ -238,7 +239,7 @@ const parseDate = (s) => { if (!s) return null; if (s instanceof Date) return is
 const fmtDate = (s) => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'; };
 const fmtDateShort = (s) => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'; };
 const fmtDateTime = (s) => { const d = parseDate(s); return d ? d.toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'; };
-const toISODate = (s) => { const d = parseDate(s); return d ? d.toISOString().slice(0, 10) : ''; };
+const toISODate = (s) => { const d = parseDate(s); return d ? vnDate(d) : ''; };
 const isOverdue = (t) => isOverdueTask(t, today());
 
 // ─── v30 RAID helpers ───
@@ -286,7 +287,7 @@ function isMonday(date = new Date()) {
 }
 
 function todayISODate() {
-  return new Date().toISOString().slice(0, 10);
+  return todayVN();
 }
 
 function logDeadlineChange(oldTask, newEnd, author, reason) {
