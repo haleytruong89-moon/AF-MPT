@@ -1,6 +1,7 @@
 // Recurring task templates (plan docs/superpowers/plans/2026-12-01-work-structure-part2.md, R-f / R-g / R-i).
 // Periods, due-date rules and quarter generation. Pure; dates are 'YYYY-MM-DD' computed with Date.UTC only.
 import { projectKind, isValidYear } from './workStructure.js';
+import { holidaySet, isWorkdayIso } from './workdays.js';
 
 /**
  * @typedef {{type:'monthDay',monthsAfter:number,day:number|'last'}|{type:'workday',n:number}} DueRule
@@ -18,7 +19,6 @@ const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return { y, m
 const fromMs = (ms) => { const t = new Date(ms); return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
 const toMs = (s) => { const { y, m, d } = parse(s); return Date.UTC(y, m - 1, d); };
 const addDays = (s, n) => fromMs(toMs(s) + n * 86400000);
-const dow = (s) => new Date(toMs(s)).getUTCDay(); // 0 Sun .. 6 Sat
 
 /** Last day (ISO) of a period. Keys: '2027-01', '2027-Q1', '2027'. */
 export function periodEnd(frequency, period) {
@@ -43,14 +43,14 @@ export function periodLabel(frequency, period) {
   return `FY ${period}`;
 }
 
-/** n-th working day (Mon-Fri) strictly after iso. */
+/** n-th working day (Mon-Fri, not a Settings holiday) strictly after iso. */
 export function addWorkingDays(date, n) {
+  const holidays = holidaySet();
   let cur = date;
   let left = n;
   while (left > 0) {
     cur = addDays(cur, 1);
-    const d = dow(cur);
-    if (d !== 0 && d !== 6) left -= 1;
+    if (isWorkdayIso(cur, holidays)) left -= 1;
   }
   return cur;
 }
@@ -77,9 +77,9 @@ export function dueDate(rule, periodEndIso) {
   const tm = (idx % 12) + 1;
   const dim = daysInMonth(ty, tm);
   let out = iso(ty, tm, rule.day === 'last' ? dim : Math.min(rule.day, dim));
-  const d = dow(out);
-  if (d === 6) out = addDays(out, 2);
-  else if (d === 0) out = addDays(out, 1);
+  // A due date on a weekend or holiday moves to the next working day.
+  const holidays = holidaySet();
+  while (!isWorkdayIso(out, holidays)) out = addDays(out, 1);
   return out;
 }
 

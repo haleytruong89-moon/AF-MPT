@@ -1,6 +1,8 @@
+import { currentConfig } from './workspaceConfig.js';
 // W3-B3 (M3): My Work items derived from task data. Pure.
 
-export const REJECTED_ITEM_DAYS = 14;
+// Settings → Reminders: keep a rejected item this many days (default 14).
+const rejectedKeepDays = () => currentConfig().reminders.rejectedKeepDays;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -17,6 +19,6 @@ export function rejectedCloseItem(task, { uid = null, isMe = null, now = new Dat
   if (!mine) return null;
   const at = h.decidedAt ? new Date(h.decidedAt) : null;
   if (!at || Number.isNaN(at.getTime())) return null;
-  if (now.getTime() - at.getTime() > REJECTED_ITEM_DAYS * DAY_MS) return null;
+  if (now.getTime() - at.getTime() > rejectedKeepDays() * DAY_MS) return null;
   return { reason: h.reason ?? '', decidedBy: h.decidedBy ?? 'the approver', decidedAt: h.decidedAt };
 }

@@ -2,11 +2,13 @@
 // work streams they manage, across projects. Pure.
 import { managerLevel } from './closeFlow.js';
 import { workingDaysSince } from './approvalsInbox.js';
+import { currentConfig } from './workspaceConfig.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const OPEN = new Set(['Planned', 'InProgress']);
 const DAY = 24 * 60 * 60 * 1000;
-export const STALE_DAYS = 7;
+/** Days without an update before a task is listed as stale (Settings → Reminders; default 7). */
+export const staleDays = () => currentConfig().reminders.staleDays;
 
 const dayOf = (s) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
@@ -61,7 +63,7 @@ export function managerInbox(projects, uid, now = new Date()) {
           if (!start || start <= today) {
             const touched = lastTouch(task);
             const days = touched == null ? null : Math.floor((now.getTime() - touched) / DAY);
-            if (touched == null || days >= STALE_DAYS) out.stale.push({ ...base, daysSinceUpdate: days });
+            if (touched == null || days >= staleDays()) out.stale.push({ ...base, daysSinceUpdate: days });
           }
         }
       }

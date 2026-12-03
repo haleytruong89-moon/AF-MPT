@@ -10,7 +10,7 @@ import {
   type DirectoryEntry,
 } from '../data';
 import { parseAliases, validateNewPerson, aliasConflictFor, filterDirectory, aliasesAfterRename } from '../directory.js';
-import { DEFAULT_CAPACITY_HOURS, parseCapacityInput } from '../loadHours.js';
+import { defaultCapacityHours, parseCapacityInput } from '../loadHours.js';
 import { TOK, FONT_STACK } from '../theme.js';
 
 const SAVE_FAILED = 'Couldn’t save the directory change. Check your connection and try again.';
@@ -151,7 +151,7 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
       {withCapacity && (
         <label style={{ fontSize: 11, color: TOK.muted, display: 'flex', flexDirection: 'column', gap: 2 }}>
           Capacity (h / month)
-          <input style={inputStyle} type="number" min={1} max={300} step={1} placeholder={`${DEFAULT_CAPACITY_HOURS} (default)`} value={form.capacity}
+          <input style={inputStyle} type="number" min={1} max={300} step={1} placeholder={`${defaultCapacityHours()} (default)`} value={form.capacity}
             onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
         </label>
       )}
@@ -240,7 +240,7 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
                     <td style={td}>{e.email}</td>
                     <td style={td}>{e.department}</td>
                     <td style={td}>{e.aliases.join(', ')}</td>
-                    <td style={td}>{e.uid && e.status !== 'deactivated' ? (e.capacityHours ?? <span style={{ color: TOK.muted }}>{DEFAULT_CAPACITY_HOURS} (default)</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
+                    <td style={td}>{e.uid && e.status !== 'deactivated' ? (e.capacityHours ?? <span style={{ color: TOK.muted }}>{defaultCapacityHours()} (default)</span>) : <span style={{ color: TOK.muted }}>—</span>}</td>
                     <td style={td}>{e.status === 'deactivated' ? 'Deactivated' : 'Active'}</td>
                     <td style={{ ...td, whiteSpace: 'nowrap' }}>
                       <button style={btnStyle} disabled={busy} onClick={() => startEdit(e)}><Edit2 size={11} /> Edit</button>{' '}

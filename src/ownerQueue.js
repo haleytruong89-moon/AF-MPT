@@ -2,7 +2,7 @@
 // close    = v2 task Submitted with a close request (every request: the Owner may decide any)
 // deadline = task with a pending deadline change request (open tasks only)
 // raid     = RAID item waiting for activation (PendingApproval)
-import { workingDaysSince, escalationTargets, ESCALATION_DAYS } from './approvalsInbox.js';
+import { workingDaysSince, escalationTargets, escalationDays } from './approvalsInbox.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const CLOSED = new Set(['Completed', 'Dropped']);
@@ -21,7 +21,7 @@ export function ownerQueue(projects, now = new Date()) {
           const status = task?.status || 'Planned';
           if (roles && status === 'Submitted' && task.closeRequest) {
             const waitingDays = wait(task.closeRequest.submittedAt);
-            const escalated = waitingDays >= ESCALATION_DAYS && escalationTargets(roles, task).length > 0;
+            const escalated = waitingDays >= escalationDays() && escalationTargets(roles, task).length > 0;
             out.push({ kind: 'close', project, program, workstream, task, waitingDays, escalated });
           }
           if (task?.deadlineRequest && !CLOSED.has(status)) {

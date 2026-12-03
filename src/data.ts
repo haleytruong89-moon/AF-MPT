@@ -247,6 +247,24 @@ export async function saveAdhocLists(
   return value;
 }
 
+/**
+ * Ops wave 1 E: Owner saves one Settings section. Writes only `config.<section>` (field path),
+ * stamped with updatedAt / updatedBy; null = reset to default (field removed). Rules: `config` is Owner-only.
+ */
+export async function saveConfigSection(
+  section: 'calendar' | 'capacity' | 'workload' | 'reminders',
+  value: Record<string, unknown> | null,
+  ownerEmail: string
+): Promise<Record<string, unknown> | null> {
+  if (value === null) {
+    await updateDoc(META_REF(), { [`config.${section}`]: deleteField() });
+    return null;
+  }
+  const stamped = { ...value, updatedAt: new Date().toISOString(), updatedBy: ownerEmail.toLowerCase() };
+  await updateDoc(META_REF(), { [`config.${section}`]: stamped });
+  return stamped;
+}
+
 export async function updateDirectoryEntry(
   path: string,
   fields: { displayName?: string; department?: string; aliases?: string[]; capacityHours?: number | null },

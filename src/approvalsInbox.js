@@ -1,21 +1,23 @@
 // Approvals inbox helpers (wave 1, PR-D). Pure: no React, no Firestore.
-// Working days are Mon-Fri in the local time zone, no holidays.
+// Working days: Mon-Fri in the local time zone, minus the Settings holidays (workdays.js).
 import { canDecideClose } from './closeFlow.js';
 import { statusOf } from './taskStatus.js';
+import { holidaySet, isWorkdayIso, localIso } from './workdays.js';
+import { currentConfig } from './workspaceConfig.js';
 
-export const ESCALATION_DAYS = 3;
+/** Working days a close request waits before it escalates (Settings → Reminders; default 3). */
+export const escalationDays = () => currentConfig().reminders.escalationDays;
 
-const isWorkDay = (d) => d.getDay() !== 0 && d.getDay() !== 6;
-
-/** Mon-Fri days strictly after the local date of fromISO, up to and including the local date of now. */
+/** Working days strictly after the local date of fromISO, up to and including the local date of now. */
 export function workingDaysSince(fromISO, now) {
   const from = new Date(fromISO);
   if (isNaN(from.getTime()) || !(now instanceof Date) || isNaN(now.getTime())) return 0;
   const cur = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const holidays = holidaySet();
   let n = 0;
   for (cur.setDate(cur.getDate() + 1); cur <= end; cur.setDate(cur.getDate() + 1)) {
-    if (isWorkDay(cur)) n++;
+    if (isWorkdayIso(localIso(cur), holidays)) n++;
   }
   return n;
 }
@@ -62,8 +64,8 @@ export function approvalBuckets(projects, uid, now) {
           if (!cr || statusOf(task) !== 'Submitted') continue;
           const waitingDays = workingDaysSince(cr.submittedAt, now);
           const targets = escalationTargets(roles, task);
-          const item = { project, program, workstream, task, waitingDays, escalated: waitingDays >= ESCALATION_DAYS && targets.length > 0 };
-          const mine = cr.approverUid === uid || (waitingDays >= ESCALATION_DAYS && targets.includes(uid));
+          const item = { project, program, workstream, task, waitingDays, escalated: waitingDays >= escalationDays() && targets.length > 0 };
+          const mine = cr.approverUid === uid || (waitingDays >= escalationDays() && targets.includes(uid));
           if (mine && canDecideClose(roles, task, uid)) needsMine.push(item);
           if (cr.requestedByUid === uid) sent.push(item);
         }

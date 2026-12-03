@@ -16,7 +16,7 @@ import { GlossaryList } from './components/Glossary';
 import { DirectoryModal } from './components/DirectoryModal';
 import Walkthrough from './components/Walkthrough/Walkthrough';
 import { useAuth } from './auth';
-import { useUserDirectory, useWorkspaceDirectory, saveAdhocLists } from './data';
+import { useUserDirectory, useWorkspaceDirectory, saveAdhocLists, saveConfigSection } from './data';
 import { buildDirectoryIndex, canonicalPerson, pickerPeople, personKey, personLabel, findMember, meKey, isMeFor } from './directory';
 import { validateWebhookUrl, buildTestText, postToChat, WEBHOOK_PREFIX, buildActionCard, getNotifyPref, setNotifyPref, buildNewActionCard, buildCloseSubmittedCard, buildCloseRejectedCard, buildCloseReassignedCard, buildBlockerCard } from './chatNotify';
 import { transferCandidates, OWNER_WRITE_FLAG, transferLocked, TRANSFER_LOCKED_MESSAGE } from './ownership';
@@ -24,7 +24,8 @@ import { UNKNOWN_PERSON, nextSaveState, hasUnsavedWork, setUnsavedWorkSignal, fa
 import { mentionsMe } from './mentions.js';
 import { rejectedCloseItem } from './myWorkItems.js';
 import { ownerQueue, QUEUE_LABEL } from './ownerQueue.js';
-import { managerInbox, approvalEvidence, STALE_DAYS, lastTouch } from './managerInbox.js';
+import { managerInbox, approvalEvidence, staleDays, lastTouch } from './managerInbox.js';
+import { configFrom, setCurrentConfig, currentConfig } from './workspaceConfig.js';
 import { personDelivery } from './delivery.js';
 import { vnDate, todayVN } from './vnDate.js';
 import { DEFAULT_CREDIT_POINTS, weightsOverflow, taskCounts, effectiveWeights as getEffectiveWeights, defaultCreditShares as computeDefaultCreditShares, computeProjectCredits, programHasWork, wsHasWork } from './creditCalc.js';
@@ -39,7 +40,7 @@ import { krCreditFor, krTotal } from './keyResults.js';
 import { PERIODS, periodRange, closedByMe, creditYears, myCreditByYear, toTsv } from './myRecord.js';
 import { scopeAppliesTo, isCrossProjectView, validScope, scopedProject, actionInScope, decisionInScope, scopedCounts, initialScope, scopeParts, scopeOptions, managesIn } from './scope.js';
 import { personWorkload } from './workload.js';
-import { DEFAULT_CAPACITY_HOURS, personHours, currentMonthVN, personLevel, capacityFor, hoursLabel } from './loadHours.js';
+import { defaultCapacityHours, personHours, currentMonthVN, personLevel, capacityFor, hoursLabel } from './loadHours.js';
 import { recentlyApprovedSent, pendingDeadlineSent, lastDeadlineResolution, deadlineResolutionText, rejectedDeadlineItem } from './sentItems.js';
 import { filterActivity, activityTypes } from './activityFilter.js';
 import { planActivityAppend } from './activityLog';
@@ -76,6 +77,7 @@ import { KeyResultsView } from './components/KeyResultsView';
 import { AdhocCaseModal } from './components/AdhocCaseModal';
 import { AdhocReviewModal } from './components/AdhocReviewModal';
 import { AdhocListsModal } from './components/AdhocListsModal';
+import { WorkspaceSettingsView } from './components/WorkspaceSettingsView';
 import { adhocListsFrom, setCurrentAdhocLists, currentAdhocLists } from './adhocLists.js';
 import { isAdhocCaseProgram, caseChip, caseActivityText, setCase, adhocReview, canSeeAdhocReview } from './adhoc.js';
 import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch, droppedTemplateCount } from './recurring.js';
@@ -188,7 +190,8 @@ const RAID_RISK_MATRIX = {
 };
 
 // Threshold (in days) for "Needs review" badge on Active/Mitigating items. Spec §9.7.
-const RAID_REVIEW_STALE_DAYS = 7;
+// Settings → Reminders (default 7).
+const raidReviewDays = () => currentConfig().reminders.raidReviewDays;
 
 // Reference (wiki link) types — auto-detected from URL pattern.
 // Each type gets a distinctive label + color pill in the UI.
@@ -611,7 +614,7 @@ function computeMyRaid(author, projects, isOwner, uid = null, isMe = null) {
         }
 
         // Needs review — items I own that haven't been reviewed in over 7 days.
-        if (canAct && isActive && mine(item.owner) && raidDaysSinceReview(item) > RAID_REVIEW_STALE_DAYS) {
+        if (canAct && isActive && mine(item.owner) && raidDaysSinceReview(item) > raidReviewDays()) {
           out.needsReview.push(enriched);
         }
 
@@ -7496,7 +7499,7 @@ function DashboardView({ project, activity, onTaskClick, scopeProgramId, scopeWs
     const s = parseDate(t.start);
     if (s && s > now) return false;
     const touched = lastTouch(t);
-    return touched == null || (Date.now() - touched) / 86400000 >= STALE_DAYS;
+    return touched == null || (Date.now() - touched) / 86400000 >= staleDays();
   }).map((t) => ({ t, touched: lastTouch(t) })).sort((a, b) => (a.touched ?? 0) - (b.touched ?? 0));
 
   const { min, max } = projectDateRange(scopedNode);
@@ -7621,7 +7624,7 @@ function DashboardView({ project, activity, onTaskClick, scopeProgramId, scopeWs
         </Panel>}
 
         {staleTasks.length > 0 && (
-          <Panel title={`No update for ${STALE_DAYS}+ days`} count={staleTasks.length} icon={<Info size={13} />}>
+          <Panel title={`No update for ${staleDays()}+ days`} count={staleTasks.length} icon={<Info size={13} />}>
             {staleTasks.map(({ t, touched }) => (
               <div key={t.id}>
                 <TaskRow task={t} project={project} onClick={() => onTaskClick(t.id)} />
@@ -8332,7 +8335,7 @@ function computePortfolioMetrics(projects, options = {}) {
     const h = hoursByKey.get(wl.key) || { hours: 0, noDates: 0 };
     wl.hours = h.hours;
     wl.noDates = h.noDates;
-    wl.capacity = options.capacityOf ? options.capacityOf(wl.key) : DEFAULT_CAPACITY_HOURS;
+    wl.capacity = options.capacityOf ? options.capacityOf(wl.key) : defaultCapacityHours();
     wl.statusLevel = personLevel({ openTasks: wl.totalActive, overdueTasks: wl.overdueCount, hours: wl.hours, capacity: wl.capacity });
   }
   const workload = Array.from(workloadByPic.values()).sort((a, b) => b.totalActive - a.totalActive);
@@ -8386,7 +8389,7 @@ function computePortfolioMetrics(projects, options = {}) {
 
   const signals = [];
   for (const wl of workload) {
-    if (wl.totalActive >= 6) {
+    if (wl.totalActive >= currentConfig().workload.overloadOpen) {
       signals.push({
         severity: 'high',
         kind: 'overload',
@@ -8394,7 +8397,7 @@ function computePortfolioMetrics(projects, options = {}) {
         suggestion: 'Consider redistributing or descoping',
       });
     }
-    if (wl.overdueCount >= 2) {
+    if (wl.overdueCount >= currentConfig().workload.overloadOverdue) {
       signals.push({
         severity: 'high',
         kind: 'overdue',
@@ -8895,7 +8898,7 @@ function MyWorkManagerSection({ inbox, onTaskClick, onTaskUpdate, dialogs }) {
   const groups = [
     { key: 'overdue', label: 'Overdue', items: inbox.overdue },
     { key: 'blockers', label: 'Open blockers', items: inbox.blockers },
-    { key: 'stale', label: `No update for ${STALE_DAYS}+ days`, items: inbox.stale },
+    { key: 'stale', label: `No update for ${staleDays()}+ days`, items: inbox.stale },
     ...(inbox.onlyLead ? [] : [{ key: 'others', label: 'Waiting at Sub-PMs', items: inbox.waitingAtOthers }]),
     { key: 'deadline', label: 'Deadline change requested', items: inbox.deadlineRequests },
   ];
@@ -9681,7 +9684,7 @@ function computeTeamOverview(projects, members, dirIndex = null, lifetimePerPic 
 // v30 Phase 3 — One row per team member showing workload metrics and
 // last activity. "(you)" badge on self; View-as button hidden for self.
 function MemberOverviewRow({ data, onViewAs, currentAuthor }) {
-  const { member, tasksOwned, tasksOverdue, awaitingApproval = 0, tasksContributing, actionItemsOpen, credit, lastActivity, hours = 0, noDates = 0, capacity = DEFAULT_CAPACITY_HOURS } = data;
+  const { member, tasksOwned, tasksOverdue, awaitingApproval = 0, tasksContributing, actionItemsOpen, credit, lastActivity, hours = 0, noDates = 0, capacity = defaultCapacityHours() } = data;
   const isSelf = member.name === currentAuthor;
   const empty = tasksOwned === 0 && awaitingApproval === 0 && actionItemsOpen === 0 && tasksContributing === 0 && credit.projected === 0;
   return (
@@ -10159,7 +10162,7 @@ function TrendHistoryBlock({ item, currentUser, teamMembers, onAddReview }) {
         <span style={{ fontSize: 11, color: TOK.muted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>
           Review History
         </span>
-        <span style={{ fontSize: 10.5, color: lastReviewedDays > RAID_REVIEW_STALE_DAYS ? TOK.overdueFg : TOK.subtle, marginLeft: 'auto' }}>
+        <span style={{ fontSize: 10.5, color: lastReviewedDays > raidReviewDays() ? TOK.overdueFg : TOK.subtle, marginLeft: 'auto' }}>
           Last reviewed: {lastReviewedDays === 0 ? 'today' : `${lastReviewedDays}d ago`}
         </span>
       </div>
@@ -10487,7 +10490,7 @@ function RAIDCard({ item, isOwner, currentUser, teamMembers, picSuggestions, onU
   const isRisk = item.type === 'Risk';
   const level = isRisk ? raidRiskLevel(item.likelihood, item.impact) : null;
   const daysSince = raidDaysSinceReview(item);
-  const isStale = daysSince > RAID_REVIEW_STALE_DAYS && (item.status === 'Active' || item.status === 'Mitigating');
+  const isStale = daysSince > raidReviewDays() && (item.status === 'Active' || item.status === 'Mitigating');
   const openMitigations = (item.mitigationActions || []).filter((a) => a.status !== 'Done').length;
 
   const handleAddReview = (trend, note) => {
@@ -10811,7 +10814,7 @@ function RaidRegisterView({ projects, currentProjectId, author, isOwner, teamMem
       High: risks.filter((r) => raidRiskLevel(r.likelihood, r.impact) === 'High').length,
       Issue: items.filter((i) => i.type === 'Issue').length,
       Assumption: items.filter((i) => i.type === 'Assumption' && !i.validated).length,
-      stale: items.filter((i) => raidDaysSinceReview(i) > RAID_REVIEW_STALE_DAYS && (i.status === 'Active' || i.status === 'Mitigating')).length,
+      stale: items.filter((i) => raidDaysSinceReview(i) > raidReviewDays() && (i.status === 'Active' || i.status === 'Mitigating')).length,
     };
     return counts;
   }, [visibleItems]);
@@ -10874,7 +10877,7 @@ function RaidRegisterView({ projects, currentProjectId, author, isOwner, teamMem
           const dotColor = highestLevel === 'Critical' ? TOK.overdueFg : highestLevel === 'High' ? TOK.overdueFg : highestLevel === 'Medium' ? TOK.inprogFg : highestLevel === 'Low' ? TOK.doneFg : 'transparent';
           const seesPending = isOwner || (!!e.project?.__v2 && canEditRaid({ isOwner, isV2: true, roles: e.project.__v2?.roles || null, uid: myUid, programId: e.program?.id ?? e.programId }));
           const hasPending = (e.program.raid || []).some((r) => r.status === 'PendingApproval' && (seesPending || r.createdBy === author));
-          const hasStale = active.some((r) => raidDaysSinceReview(r) > RAID_REVIEW_STALE_DAYS);
+          const hasStale = active.some((r) => raidDaysSinceReview(r) > raidReviewDays());
           const selected = selectedProgramKey === e.key;
           return (
             <button
@@ -13424,6 +13427,8 @@ export default function App() {
   const [meta, setMeta] = useState(null);
   // HOD 02/12: Owner-edited Add-hoc lists (workspace config); set before children render.
   useMemo(() => setCurrentAdhocLists(adhocListsFrom(meta?.config)), [meta?.config]);
+  // Ops wave 1 E: Settings (calendar, capacity, workload, reminders) for every pure helper.
+  useMemo(() => setCurrentConfig(configFrom(meta?.config)), [meta?.config]);
   const [projects, setProjects] = useState({}); // id → project
   // Latest projects for handlers invoked after an await or a delay (B4 review fix).
   const projectsRef = useRef(projects);
@@ -15708,6 +15713,21 @@ ${linkPreviewText(previews)}`,
               )}
               {view === 'credit-report' && isOwner && !holdAll && (
                 <CreditReportView projects={projects} ensureAllLoaded={ensureAllLoaded} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
+              )}
+              {view === 'workspace-settings' && isOwner && !impersonatingAs && (
+                <div style={{ flex: 1, overflow: 'auto' }}>
+                  <WorkspaceSettingsView config={currentConfig()} usageToday={usageToday} dailyLimit={SPARK_DAILY_READS}
+                    onSave={async (section, value) => {
+                      try {
+                        const saved = await saveConfigSection(section, value, authUser?.email || '');
+                        setMeta((m) => (m ? { ...m, config: { ...(m.config || {}), [section]: saved } } : m));
+                        showToast('Settings saved. Others get them when they reload AF-MPT.');
+                      } catch (e) {
+                        console.warn('[settings] save failed:', section, e);
+                        showToast("Settings not saved. Check your connection and try again.");
+                      }
+                    }} />
+                </div>
               )}
               {view === 'key-results' && (
                 <KeyResultsView isOwner={isOwner && !impersonatingAs} readOnly={!!impersonatingAs} uid={authUser?.uid || null}
