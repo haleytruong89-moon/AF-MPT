@@ -10,7 +10,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Trạng thái hiện tại (03/12/2026)
 
-- Production: `main` @ `145f47a` (#104). Rules production: ruleset `3e9bb324…` (main @ `e3193ea`, 02/12 14:39).
+- Production: `main` @ `145f47a` (#104). Rules production: ruleset `79f8c2a6…` (PR B #107 @ `0838ea5`, 03/12 16:09; hoàn tác về `3e9bb324…`).
 - Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
 - Kiểm tra tự động trên nhánh mới nhất (`feat/work-structure-i`): 1174 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI.
 
@@ -67,6 +67,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 03/12/2026 16:09: rules PR B publish (ruleset `79f8c2a6…`, hoàn tác về `3e9bb324…`); CI #107 xanh (41 file test rules, gồm W11-1..7). Chờ merge #106 → #107.
 - 03/12/2026: PR B mở (giảm lượt đọc: mỗi lần lưu đóng dấu `changedAt` lên project, quay lại tab chỉ đọc lại project đổi; đếm lượt đọc theo ngày + banner Owner ≥ 30.000; Activity log đọc theo project). **Đổi rules**: người đọc project ghi được riêng `changedAt`; `usage/{ngày}`. Thứ tự: CI xanh → publish rules → merge.
 - 03/12/2026: spec + plan đợt 1 cấu hình vận hành merged (#105). PR A mở: "đúng hạn" theo ngày gửi duyệt ở mọi trang, credit lifetime một con số (Credits / Coaching / Team), "hôm nay" theo giờ VN, dòng My Work = cp năm hiện tại. Không đổi rules / dữ liệu.
 - 03/12/2026: rà soát "vận hành nhiều năm không phải sửa code" (`docs/reviews/2026-12-03-config-and-operations-audit.md` + 4 bản chi tiết). Chỉ đọc. Chờ HOD quyết Q1–Q4 (hạn mức đọc, mặc định project đã đóng, thứ tự làm, ngưỡng performance) → rồi mới viết spec.
