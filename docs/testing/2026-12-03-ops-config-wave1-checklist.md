@@ -13,3 +13,7 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | B2 | B | A PM / Assignee saves a task after the rules are published | Save OK (no "denied"); nothing else changes for them |
 | B3 | B | Owner: Activity log window, All projects | First 5 projects listed; "Load 5 more projects" reads the next ones; picking a project reads only it |
 | B4 | B | Owner, after a busy day: Firebase Console → Firestore → Usage vs the app | No banner under 30,000 reads; amber banner 30,000–39,999; red from 40,000 (app figure is approximate) |
+| C1 | C | Before merge: export JSON + Excel of every project (data phase rule) | Files saved |
+| C2 | C | Owner: People directory (or My Work) | If someone was assigned work by name before their first sign-in: "N assignment(s) not linked yet" + Link now; otherwise no banner |
+| C3 | C | Link now → read the list (person — PIC / Contributor of task / action, "+ member") → Link now | Toast "Linked N"; banner gone; Activity of each project: "People linked by the Owner: N item(s)"; the person reloads and sees the work in My Work |
+| C4 | C | People directory → Edit a person → change the name → Save | Old name appears in Aliases; their credit / Coaching / RAID history still shows under them |

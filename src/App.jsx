@@ -65,7 +65,8 @@ import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, 
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
 import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
-import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays } from './storage-shim';
+import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply } from './storage-shim';
+import { linkPreviewText, unlinkedCount } from './linkAssignments.js';
 import { changedSince, keepStamps } from './changeStamp.js';
 import { usageLevel, SPARK_DAILY_READS, activityLoadIds } from './usageCounter.js';
 import { MeContext } from './components/meContext';
@@ -14525,6 +14526,62 @@ export default function App() {
     return run;
   }, [replacePersonNow, bumpPending]);
 
+  // Ops wave 1 C (review 03/12 R3): work assigned by name before the person's first
+  // sign-in has no uid yet. Owner: count on load; Link now = preview -> confirm -> write.
+  const [unlinked, setUnlinked] = useState(null);
+  const ownerLinks = isOwner && !impersonatingAs;
+  const loadedPidsKey = useMemo(() => Object.keys(projects || {}).sort().join('|'), [projects]);
+  const refreshUnlinked = useCallback(() => linkAssignmentsPreview().then(
+    (r) => { setUnlinked(r); return r; },
+    (e) => { console.warn('[link now] preview failed:', e); setUnlinked(null); return null; },
+  ), []);
+  useEffect(() => {
+    if (!ownerLinks || !loadedPidsKey) { setUnlinked(null); return; }
+    refreshUnlinked();
+  }, [ownerLinks, loadedPidsKey, refreshUnlinked]);
+  const linkNow = useCallback(async () => {
+    if (!meRef.current.isOwner || meRef.current.readOnly) { showToastRef.current(READ_ONLY_MESSAGE); return; }
+    const previews = await refreshUnlinked();
+    const ready = (previews || []).filter((p) => p.rows.length && !p.conflicts.length);
+    if (!ready.length) {
+      showToastRef.current(previews?.length ? 'Nothing can be linked yet: a name matches two people. Fix the aliases first.' : 'Every assignment is already linked.');
+      return;
+    }
+    const ok = await dialogs.confirm({
+      title: `Link ${unlinkedCount(previews)} assignment(s)?`,
+      message: `These people signed in after the work was assigned to them. Linking lets them see and update it in My Work. People shown with "+ member" also get access to the project.
+
+${linkPreviewText(previews)}`,
+      okLabel: 'Link now',
+    });
+    if (!ok) return;
+    const failed = [];
+    let linked = 0;
+    for (const p of ready) {
+      bumpPending(1);
+      try {
+        await flushProjectSave(p.pid);
+        const r = await linkAssignmentsApply(p.pid);
+        linked += r.linked;
+        if (r.linked) {
+          refreshV2Roles(p.pid);
+          logActivityForProject(p.pid, { type: 'uids_linked', description: `People linked by the Owner: ${r.linked} item(s)` });
+        }
+        if (r.status !== 'ok') failed.push(`${p.name} (${r.status})`);
+      } catch (e) {
+        console.error('[link now] failed:', p.pid, e);
+        failed.push(`${p.name} (error)`);
+      } finally {
+        bumpPending(-1);
+      }
+    }
+    await refreshUnlinked();
+    showToastRef.current(failed.length
+      ? `Linked ${linked}. Not done: ${failed.join(', ')}. Run Link now again.`
+      : `Linked ${linked} assignment(s). The people concerned should reload AF-MPT.`);
+  }, [refreshUnlinked, dialogs, bumpPending, flushProjectSave, refreshV2Roles, logActivityForProject]);
+  const unlinkedN = unlinkedCount(unlinked);
+
   // v30 — Apply a task update to any project (not just `currentId`) and emit
   // diff-based activity log entries to that project's log. `source` is an
   // optional suffix (e.g. "My Work") to tag the entry-point in the audit.
@@ -15499,6 +15556,12 @@ export default function App() {
                 </div>
               </div>
             )}
+            {view === 'my-work' && ownerLinks && unlinkedN > 0 && (
+              <div role="status" style={{ margin: '8px 16px 0', padding: '8px 12px', background: TOK.inprogBg, color: TOK.inprogFg, borderRadius: 8, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ flex: 1 }}>{unlinkedN} assignment(s) are not linked to the person yet (they signed in after the work was assigned). They do not see this work in My Work until linked.</span>
+                <Btn size="sm" variant="primary" onClick={linkNow}>Link now</Btn>
+              </div>
+            )}
             <ErrorBoundary>
               {view === 'my-work' && (
                 <MyWorkView
@@ -15785,8 +15848,10 @@ export default function App() {
           <DirectoryModal
             entries={dirEntries}
             ownerEmail={verifiedEmail}
-            onChanged={reloadDirectoryAndPlan}
+            onChanged={() => { const r = reloadDirectoryAndPlan(); refreshUnlinked(); return r; }}
             onClose={() => setShowDirectory(false)}
+            unlinkedCount={unlinkedN}
+            onLinkNow={() => { setShowDirectory(false); linkNow(); }}
             showToast={showToast}
             holdingsTextFor={(e) => {
               const email = String(e.email || '').toLowerCase();

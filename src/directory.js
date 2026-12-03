@@ -114,6 +114,16 @@ export function parseAliases(text) {
   return out;
 }
 
+// Ops wave 1 C (review 03/12 S3): a rename keeps the old display name as an alias so
+// history stored under it (credit, Coaching, RAID) still resolves to the person.
+export function aliasesAfterRename(oldName, newName, aliases) {
+  const list = Array.isArray(aliases) ? [...aliases] : [];
+  const prev = String(oldName || '').trim();
+  if (!prev || foldName(prev) === foldName(newName)) return list;
+  if (list.some((a) => foldName(a) === foldName(prev))) return list;
+  return [...list, prev];
+}
+
 // Returns an error message, or null when `email` can be added as a new person.
 export function validateNewPerson(email, entries) {
   const e = String(email || '').trim().toLowerCase();
