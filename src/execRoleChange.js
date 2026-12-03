@@ -64,7 +64,9 @@ export async function executeRoleChange(fs, { db, wid, pid, uid, change, addMemb
         const v = typeof live.version === 'number' ? live.version : 0;
         const stamp = { leadUid: toUid, version: v + 1, updatedBy: uid };
         tx.update(wsRef, { ...stamp, updatedAt: now });
-        if (Object.keys(projectPatch).length) tx.update(projectRef, { ...projectPatch, updatedAt: now });
+        // Ops wave 1 B: the change stamp moves with every write (a PM may write only changedAt).
+        if (Object.keys(projectPatch).length) tx.update(projectRef, { ...projectPatch, updatedAt: now, changedAt: now });
+        else tx.update(projectRef, { changedAt: now });
         const { updatedAt: _ts, ...rest } = live;
         return { status: 'ok', prevVersion: v, ws: { version: v + 1, data: { ...rest, ...stamp } } };
       }
@@ -72,7 +74,7 @@ export async function executeRoleChange(fs, { db, wid, pid, uid, change, addMemb
       const entry = p.programMeta?.[programId];
       if (!entry || typeof entry !== 'object') return { status: 'conflict' };
       if ((entry[field] ?? null) !== fromUid) return { status: 'changed' };
-      tx.update(projectRef, { [`programMeta.${programId}.${field}`]: toUid, ...projectPatch, updatedAt: now });
+      tx.update(projectRef, { [`programMeta.${programId}.${field}`]: toUid, ...projectPatch, updatedAt: now, changedAt: now });
       return { status: 'ok' };
     });
   } catch (e) {
