@@ -453,7 +453,11 @@ Expected: CI green.
 
 ---
 
-## PR B — fewer reads + usage counter (outline; **rules**)
+## PR B — fewer reads + usage counter (**rules**) — done as below
+
+As built (branch `feat/ops-b-reads`): `src/changeStamp.js` (`stampOf`, `changedSince`, `keepStamps`; tests CS-1..4); `src/usageCounter.js` (`createUsageCounter`, `usageLevel`, `activityLoadIds`; tests UC-1..5, AW-1); `execV2Save` / `execRoleChange` stamp `changedAt` in every transaction (tests B-1 + updated expectations); shim counts `getDoc` / `getDocs` results, flushes `usage/{day}`, adds `stamps` to meta (never written back); App focus reload re-reads only `changedSince` projects; Owner banner from `loadUsageDays`; Activity log window loads 5 projects at a time. Rules + `tests/rules/w11-change-stamp.test.js` (W11-1..7). Ruling: reads in `data.ts` / KR / credit-year stores are not counted (rare, Owner pages); the banner text says the figure is approximate.
+
+Original outline:
 
 Spec §3.2. Branch `feat/ops-b-reads`.
 - `src/execV2Save.js`: every batch sets `changedAt: serverTimestamp()` on the project doc (batch 1 merges it into the existing meta update; later batches `tx.update(projectRef, { changedAt })`).
