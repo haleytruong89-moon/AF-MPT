@@ -7,6 +7,8 @@
 // Controller ruling (review PR I): in personHours, an open task whose end is before the month asked
 // for is overdue and still to do, so all its hours count in that month (hoursByMonth is unchanged).
 
+import { currentMonthVN } from './vnDate.js';
+
 export const DEFAULT_CAPACITY_HOURS = 150;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -58,11 +60,7 @@ export function hoursByMonth(task) {
   return out;
 }
 
-/** 'YYYY-MM' of `now` in Vietnam time (UTC+7). */
-export function currentMonthVN(now = new Date()) {
-  const t = new Date(now.getTime() + 7 * 3600000);
-  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}`;
-}
+export { currentMonthVN };
 
 /**
  * Hours per person for `month` over open tasks (Planned / InProgress) with estHours > 0.
