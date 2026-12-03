@@ -38,6 +38,8 @@ import {
   arrayUnion,
   arrayRemove,
   updateDoc,
+  startAfter,
+  getCountFromServer,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { metaForWrite, isWorkspaceOwnerEmail, ownerUidsAfterRead } from './ownership';
@@ -531,6 +533,66 @@ export async function linkAssignmentsApply(pid: string): Promise<{ status: strin
   return { status: res.status, linked: res.written.length };
 }
 const LINK_BATCH = 200;
+
+// Ops wave 1 D (review 03/12 R2): complete backup (Owner). Reads are counted like any other.
+type DocRow = { id: string; data: Record<string, unknown> };
+const rowsOf = (snap: Awaited<ReturnType<typeof fsGetDocs>>): DocRow[] => snap.docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> }));
+const ACTIVITY_PAGE = 500;
+
+/** Events in a v2 project's activity (count query); null for a v1 / unloaded project. */
+export async function countActivityV2(pid: string): Promise<number | null> {
+  if (!v2Loaded.has(pid)) return null;
+  const c = await getCountFromServer(V2_ACTIVITY_COL(pid));
+  usage.add(Math.max(1, Math.ceil(c.data().count / 1000)));
+  return c.data().count;
+}
+
+/** Every event of a v2 project (newest first), paged, in the App entry shape. */
+export async function loadActivityAllV2(pid: string): Promise<Array<Record<string, unknown>>> {
+  const { nameByUid } = await directoryForPlan();
+  const out: Array<Record<string, unknown>> = [];
+  let last: unknown = null;
+  for (;;) {
+    const q = last
+      ? query(V2_ACTIVITY_COL(pid), orderBy('createdAt', 'desc'), startAfter(last), limit(ACTIVITY_PAGE))
+      : query(V2_ACTIVITY_COL(pid), orderBy('createdAt', 'desc'), limit(ACTIVITY_PAGE));
+    const snap = await getDocs(q);
+    snap.forEach((d) => { out.push(activityEntryFromDoc(d.data(), d.id, (u: string) => nameByUid.get(u) ?? null)); });
+    if (snap.docs.length < ACTIVITY_PAGE) return out;
+    last = snap.docs[snap.docs.length - 1];
+  }
+}
+
+/** Workspace doc, directory, project docs, Key Results (+ split), credit year snapshots. */
+export async function collectBackupExtras(pids: string[]) {
+  const ws = ['workspaces', WORKSPACE] as const;
+  const [wsSnap, members, invites, krs, years] = await Promise.all([
+    getDoc(doc(db, ...ws)),
+    getDocs(collection(db, ...ws, 'members')).then(rowsOf),
+    getDocs(collection(db, ...ws, 'invites')).then(rowsOf),
+    getDocs(collection(db, ...ws, 'keyResults')).then(rowsOf),
+    getDocs(collection(db, ...ws, 'creditYears')).then(rowsOf),
+  ]);
+  const projectDocs: DocRow[] = [];
+  for (const pid of pids) {
+    const d = await getDoc(doc(db, ...ws, 'projects', pid));
+    if (d.exists()) projectDocs.push({ id: pid, data: d.data() as Record<string, unknown> });
+  }
+  const keyResults = [];
+  for (const kr of krs) {
+    const sp = await getDoc(doc(db, ...ws, 'keyResults', kr.id, 'private', 'split'));
+    keyResults.push({ ...kr, split: sp.exists() ? sp.data() : null });
+  }
+  const creditYears = [];
+  for (const y of years) {
+    const [people, projects] = await Promise.all([
+      getDocs(collection(db, ...ws, 'creditYears', y.id, 'people')).then(rowsOf),
+      getDocs(collection(db, ...ws, 'creditYears', y.id, 'projects')).then(rowsOf),
+    ]);
+    creditYears.push({ ...y, people, projects });
+  }
+  return { workspace: wsSnap.exists() ? wsSnap.data() : null, members, invites, projectDocs, keyResults, creditYears };
+}
 
 /** Per-user localStorage key for the "currently selected project". */
 function currentProjectKey(uid: string): string {

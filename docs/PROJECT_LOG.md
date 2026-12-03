@@ -67,6 +67,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 03/12/2026: #108 (PR C, Link now + đổi tên giữ alias) merged. PR D mở (`feat/ops-d-backup`): Backup JSON format 2 — đủ activity (đọc theo trang, không còn giới hạn 500), danh bạ, workspace doc, quyền truy cập project, Key Results + chia credit, snapshot năm credit; báo số lượt đọc trước khi chạy; không có webhook. Runbook `docs/runbooks/backup-format-2.md`. Không đổi rules / dữ liệu.
 - 03/12/2026: #106 (PR A) + #107 (PR B) merged, Vercel Ready. PR C mở (`feat/ops-c-link`): Owner **Link now** (People directory + banner My Work) gắn uid cho việc giao theo tên trước khi người đó đăng nhập lần đầu (xem trước → xác nhận; thêm member cho project restricted); đổi tên trong People directory tự giữ tên cũ làm alias. Không đổi rules. **Ghi dữ liệu** khi Owner bấm Link now → HOD xuất JSON + Excel trước khi merge.
 - 03/12/2026 16:09: rules PR B publish (ruleset `79f8c2a6…`, hoàn tác về `3e9bb324…`); CI #107 xanh (41 file test rules, gồm W11-1..7). Chờ merge #106 → #107.
 - 03/12/2026: PR B mở (giảm lượt đọc: mỗi lần lưu đóng dấu `changedAt` lên project, quay lại tab chỉ đọc lại project đổi; đếm lượt đọc theo ngày + banner Owner ≥ 30.000; Activity log đọc theo project). **Đổi rules**: người đọc project ghi được riêng `changedAt`; `usage/{ngày}`. Thứ tự: CI xanh → publish rules → merge.

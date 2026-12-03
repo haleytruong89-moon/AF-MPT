@@ -17,3 +17,8 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | C2 | C | Owner: People directory (or My Work) | If someone was assigned work by name before their first sign-in: "N assignment(s) not linked yet" + Link now; otherwise no banner |
 | C3 | C | Link now → read the list (person — PIC / Contributor of task / action, "+ member") → Link now | Toast "Linked N"; banner gone; Activity of each project: "People linked by the Owner: N item(s)"; the person reloads and sees the work in My Work |
 | C4 | C | People directory → Edit a person → change the name → Save | Old name appears in Aliases; their credit / Coaching / RAID history still shows under them |
+| D1 | D | Owner: ⋯ → Export / Import → Backup JSON | Confirm shows "about N events … about M Firestore reads" before anything is read; Cancel reads nothing more |
+| D2 | D | Download | Progress toast per project; file `workspace_backup_<date>.json` with `"format": 2` and sections workspace, directory, projectsAccess, keyResults, creditYears |
+| D3 | D | Search the file for "webhook" | No match |
+| D4 | D | Activity of CRP in the file vs Activity log in the app | File has all events (older than the newest 500 too) |
+| D5 | D | Restore JSON with the new file (v2 project) | Same message as before: restore by script `p2:restore` |

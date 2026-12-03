@@ -65,7 +65,8 @@ import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, 
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
 import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
-import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply } from './storage-shim';
+import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
+import { buildBackup, backupReadEstimate } from './backupFull.js';
 import { linkPreviewText, unlinkedCount } from './linkAssignments.js';
 import { changedSince, keepStamps } from './changeStamp.js';
 import { usageLevel, SPARK_DAILY_READS, activityLoadIds } from './usageCounter.js';
@@ -86,7 +87,7 @@ import { approvalBuckets } from './approvalsInbox.js';
 // Wave 1 PR-E: role-aware UI (dates, hidden controls, role chip).
 import { datesWithinWs, canEditTaskDates, uiCaps, myRoleSummary, canEditRaid, canEditDecision, canDeleteRaidOrDecision, actionDeleteMode, isWorkspaceOwner, canDropMove, actionTaskOptions, canCreateAction, actionEditMode, canTickStep, taskPanelCaps, dropRefusalReason, dragHint, unlinkedAssignment, unlinkedContribution, UNLINKED_HINT, raidUpdaterNote, decisionUpdaterNote, isCoordinator } from './roleUi.js';
 import { findProgram, findWorkstream } from './treeLatest.js';
-import { stripSecretsFromProjects, projectForRestore } from './backupStrip.js';
+import { projectForRestore } from './backupStrip.js';
 import { taskCountUnder, deleteBlockMessage, splitRestoreByV2, V2_RESTORE_MESSAGE, activityToRestore, restorePreview, restoreScriptHint } from './treeGuards.js';
 import { personHoldings, holdingsText } from './holdings.js';
 import {
@@ -15301,17 +15302,43 @@ ${linkPreviewText(previews)}`,
     downloadBlob(blob, exportFileStem(project.name, scopeName || null) + '_' + toISODate(new Date()) + '.xlsx');
     if (scopeName) showToast(`Exported ${scopeName} only (the scope chosen in this project).`);
   };
+  // Ops wave 1 D (review 03/12 R2): format 2 = full activity (paged) + directory, workspace,
+  // project access, Key Results, credit years. The Owner sees the read cost first.
   const backupJson = async () => {
     const all = await ensureAllLoaded();
     if (!all) { showToast("Backup not created: some projects couldn't be loaded. Try again."); return; }
-    const everything = { meta, projects: stripSecretsFromProjects(all), activity: {} };
+    const pids = meta.projectIds || [];
+    let counts;
+    try { counts = await Promise.all(pids.map((pid) => countActivityV2(pid))); } catch (e) {
+      console.warn('[backup] activity count failed:', e);
+      counts = pids.map(() => null);
+    }
+    const activityCount = counts.reduce((n, c) => n + (c ?? 500), 0);
+    const reads = backupReadEstimate({ projectCount: pids.length, activityCount, extraDocs: (dirEntries?.length || 0) + 100 });
+    const ok = await dialogs.confirm({
+      title: 'Download a full backup?',
+      message: `The backup reads every project with its full activity (about ${activityCount.toLocaleString('en-US')} events), the people directory, Key Results and credit year snapshots: about ${reads.toLocaleString('en-US')} Firestore reads (free plan: 50,000 a day). It takes a minute; keep this tab open.`,
+      okLabel: 'Download',
+    });
+    if (!ok) return;
+    const activity = {};
     const unreadable = [];
-    for (const pid of meta.projectIds) {
-      const list = await loadActivityStrict(pid);
+    for (let i = 0; i < pids.length; i++) {
+      const pid = pids[i];
+      showToast(`Backup: reading activity ${i + 1} / ${pids.length}…`);
+      let list = null;
+      try { list = counts[i] != null ? await loadActivityAllV2(pid) : await loadActivityStrict(pid); } catch (e) { console.warn('[backup] activity read failed:', pid, e); }
       if (list === null) unreadable.push((all[pid] && all[pid].name) || pid);
-      else everything.activity[pid] = list;
+      else activity[pid] = list;
     }
     if (unreadable.length) { await dialogs.alert({ title: "Backup not created", message: `Couldn't read the activity of: ${unreadable.join(', ')}. Check your connection and try again.` }); return; }
+    let extras;
+    try { extras = await collectBackupExtras(pids); } catch (e) {
+      console.warn('[backup] workspace sections failed:', e);
+      await dialogs.alert({ title: "Backup not created", message: "Couldn't read the people directory, Key Results or credit years. Check your connection and try again." });
+      return;
+    }
+    const everything = buildBackup({ meta, projects: all, activity, extras, createdAt: new Date().toISOString() });
     const blob = new Blob([JSON.stringify(everything, null, 2)], { type: 'application/json' });
     downloadBlob(blob, 'workspace_backup_' + toISODate(new Date()) + '.json');
     showToast('Backup downloaded');
