@@ -151,3 +151,32 @@ Một trang, lưu vào `workspaces/main.config` (đã có sẵn cơ chế: chỉ
 - `service-account.json` đang có trên máy dev (tạo 04/11, đã gitignore, không nằm trong git) ✔. CLAUDE.md ghi "file local đã xóa" cho khóa của đợt P1; khóa này là khóa sau đó, dùng cho migrate và publish rules. Cần quyết: giữ (vì R4 và publish rules cần) hay thu hồi sau mỗi đợt.
 - CLAUDE.md còn ghi "Owner trong app = email `workspaceOwner`" là việc phải sửa trước khi thêm Owner 2; phần này đã sửa (`roleUi.js:75-80`). Hai việc còn chặn thật: không có giao diện thêm `ownerUids`, và danh sách project theo `memberIds`.
 - Chưa kiểm: hành vi pool cả đời của project nhiều năm khi thêm task sau khi năm đã chốt; project Operation trên production có thực sự sinh dòng credit không. Cả hai nên chạy thử trước khi chốt 2026.
+
+## 9. HOD quyết (03/12/2026)
+
+- Q1–Q4: **theo khuyến nghị** (Q1 A giữ Spark + giảm lượt đọc + cảnh báo; Q2 A mặc định theo mục đích trang; Q3 A hai đợt; Q4 A ngưỡng performance giữ trong code).
+- **Bổ sung: Archive project năm cũ**, và cho chọn để project không hiện trên bàn theo dõi; nếu không, danh sách sẽ dài ra theo năm.
+
+### 9.1 Hiện trạng liên quan (đã kiểm)
+
+- Close (G4) chỉ làm được khi project không còn task mở (`projectLifecycle.js:20-24`). Project đã đóng không tải khi mở app, nhưng vẫn nằm trong nhóm "Closed projects (N)" ở thanh bên (`AppSidebar.jsx:89-99`), nhóm này dài thêm mỗi năm.
+- Operation năm trước tự vào nhóm "previous year" ở thanh bên (`workStructure.js:49-69`), nhưng vẫn ở Portfolio, Briefing, Meeting, workload khi chưa đóng.
+- Không có cách ẩn một project còn task mở (ví dụ Operation 2026 vào tháng 1/2027 còn vài việc dở).
+- Document project v2 chỉ Owner ghi (`firestore.rules:186-202`) → thêm trường mới cho project **không cần đổi rules**.
+
+### 9.2 Thiết kế đề xuất: một khái niệm "Archived"
+
+| | Đang theo dõi | Archived |
+|---|---|---|
+| Thanh bên, Portfolio, Briefing, Meeting, Minutes, Gantt mọi project, Actions / RAID mọi project | Có | **Không** |
+| My Work của người được giao (task / action còn mở) | Có | **Có**, ghi nhãn "archived project", để việc dở không bị mất |
+| Báo cáo đánh giá theo năm (Credits, Effort, Coaching, Team, Dashboard theo người, Export) | Có | **Có** khi năm đang chọn là năm của project (số performance không mất) |
+| Tải khi mở app | Có | Không, trừ khi còn việc mở của chính người dùng |
+| Mở xem | Thanh bên | Trang **Archive** (Management, nhóm theo năm), mở được, Owner Unarchive được |
+
+- Ai: chỉ Owner. Archive được cả project đã Close lẫn project còn việc mở (app hiện số việc mở và hỏi lại trước).
+- Theo lô: trang Archive có "Archive projects of year Y…" — chọn nhiều project của một năm, xem trước rồi xác nhận.
+- Ghi: `archivedAt`, `archivedBy` trên document project; Activity có dòng `project_archived` / `project_unarchived`. Close vẫn giữ nghĩa cũ (xong việc, chốt credit), Archive chỉ là ẩn khỏi bàn theo dõi.
+- Không đổi rules, không chuyển dữ liệu. Vào đợt 1 (trước onboard), cùng nhóm với bộ phạm vi project.
+
+Phương án đã cân nhắc và bỏ: hai khái niệm riêng ("Hide from tracking" cho project còn mở + "Archive" cho project đã đóng) — linh hoạt hơn nhưng cả phòng phải học thêm một trạng thái, và hai trạng thái gần như cùng tác dụng; ẩn theo từng người dùng — mỗi người tự dọn, Owner không dọn hộ cả phòng được.
