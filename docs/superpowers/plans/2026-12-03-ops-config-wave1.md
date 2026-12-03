@@ -474,6 +474,7 @@ Spec §3.3. Branch `feat/ops-c-link`.
 - `src/linkAssignments.js` (pure, moved from `scripts/p2-backfill-uids.mjs`): `unlinkedAssignments(projects, dirIndex) -> [{ pid, kind: 'task'|'action'|'contributor', id, name, uid }]`; the script imports it. Unit tests incl. alias match, deactivated person skipped, ambiguous name skipped.
 - People directory: "N assignments not linked yet" + Link now (preview list → confirm → normal v2 save per project). My Work banner for the Owner when N > 0.
 - `DirectoryModal.tsx submitEdit`: old display name appended to aliases when it changes. Unit test on the pure helper `aliasesAfterRename(entry, newName)`.
+- As built: `src/linkAssignments.js` exports `linkChanges` (the planner loop moved out of `scripts/lib/backfill-plan.mjs`, which now calls it), `linkGrants`, `linkRows`, `linkOps`, `linkPreviewText`, `unlinkedCount`. Shim `linkAssignmentsPreview()` scans the loaded v2 projects (closed projects not opened yet are not scanned); `linkAssignmentsApply(pid)` adds the people as members (restricted projects), then rewrites the docs through `executeV2Save` (version-checked). `aliasesAfterRename(oldName, newName, aliases)`. Link now from People directory closes the directory first (the confirm dialog sits under it). Tests LA-1..8, AR-1.
 
 ## PR D — complete backup (outline)
 

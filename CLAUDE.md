@@ -127,7 +127,7 @@ CI: GitHub Actions (`.github/workflows/ci.yml`) chạy typecheck + unit test (n�
 
 - Phase (vibe-code): **4 — Iterate & Debug**, có loop-back về Phase 1–2 (spec phân quyền v2 đã viết và đã đối chiếu code)
 - Last updated: 02/12/2026 — tóm tắt mức độ hoàn thiện + việc tiếp theo ở `docs/PROJECT_LOG.md`; các dòng dưới là lịch sử chi tiết
-- Commit production: `145f47a` (03/12/2026, #104 Add-hoc lists chỉnh được; #103 công suất 150 h), Vercel tự deploy từ `main`
+- Commit production: `ff10af4` (03/12/2026, #106 ops wave 1 PR A một định nghĩa đúng hạn / lifetime / giờ VN; #107 PR B giảm lượt đọc + bộ đếm), Vercel tự deploy từ `main`
 - Firestore rules production: **bản PR B ops wave 1 (#107, commit `0838ea5`)** = `main` + `changedAt` cho người đọc project + `usage/{day}`, publish 03/12/2026 16:09 (giờ VN) qua Firebase Rules API, ruleset `79f8c2a6-49ef-47b4-93ff-34c4dbe07788`; đã đối chiếu bản đang chạy = file trong commit. Bản trước: `e3193ea` (ruleset `3e9bb324-5f3c-4c30-b6a1-6c8cd01eee18`, publish 02/12 14:39). Hoàn tác = trỏ release `cloud.firestore` về ruleset `3e9bb324…` (sau khi đã revert code PR B)
 - `workspaces/main.ownerUids` = [uid HOD], ghi 23/10 05:01 (manifest `p2-owner-uids-manifest-2026-10-23T05-01-27-009Z.json`, gitignored). Pilot copy Treasury 2026 (P2.2) đã tạo, so khớp, HOD xem, rồi rollback
 - Workspace Owner trên production: HOD (đã xác nhận 14/10, "1 change logged")

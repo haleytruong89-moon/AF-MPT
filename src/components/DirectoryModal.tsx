@@ -9,7 +9,7 @@ import {
   setDirectoryStatus,
   type DirectoryEntry,
 } from '../data';
-import { parseAliases, validateNewPerson, aliasConflictFor, filterDirectory } from '../directory.js';
+import { parseAliases, validateNewPerson, aliasConflictFor, filterDirectory, aliasesAfterRename } from '../directory.js';
 import { DEFAULT_CAPACITY_HOURS, parseCapacityInput } from '../loadHours.js';
 import { TOK, FONT_STACK } from '../theme.js';
 
@@ -23,6 +23,9 @@ interface Props {
   showToast?: (msg: string) => void;
   /** W3-D1 (O13): one sentence of what the person still holds ('' = nothing). */
   holdingsTextFor?: (e: DirectoryEntry) => string;
+  /** Ops wave 1 C: assignments stored by name only, linkable now (Owner). */
+  unlinkedCount?: number;
+  onLinkNow?: () => void;
 }
 
 const inputStyle: React.CSSProperties = {
@@ -52,7 +55,7 @@ const btnStyle: React.CSSProperties = {
 const th: React.CSSProperties = { textAlign: 'left', fontSize: 11, color: TOK.muted, fontWeight: 500, padding: '6px 8px' };
 const td: React.CSSProperties = { padding: '7px 8px', fontSize: 12, verticalAlign: 'top', borderTop: '1px solid ' + TOK.line };
 
-export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showToast, holdingsTextFor }: Props) {
+export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showToast, holdingsTextFor, unlinkedCount = 0, onLinkNow }: Props) {
   const [q, setQ] = useState('');
   // W3-D1 (O13): Deactivate asks first, naming what the person still holds.
   const [confirmDeactivate, setConfirmDeactivate] = useState<{ entry: DirectoryEntry; text: string } | null>(null);
@@ -115,10 +118,12 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
   };
 
   const submitEdit = (entry: DirectoryEntry) => {
+    const displayName = form.displayName.trim();
+    // Ops wave 1 C (S3): the old name stays an alias so history stored under it still resolves.
     const fields = {
-      displayName: form.displayName.trim(),
+      displayName,
       department: form.department.trim(),
-      aliases: parseAliases(form.aliases),
+      aliases: aliasesAfterRename(entry.displayName, displayName, parseAliases(form.aliases)),
     };
     if (!fields.displayName) return setError('Name is required');
     const conflict = aliasConflictFor(entries, { ...entry, ...fields });
@@ -172,6 +177,12 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
           </button>
         </div>
         <div style={{ padding: 18, overflowY: 'auto' }}>
+          {unlinkedCount > 0 && onLinkNow && (
+            <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', background: TOK.inprogBg, color: TOK.inprogFg, borderRadius: 6, fontSize: 12, marginBottom: 10 }}>
+              <span style={{ flex: 1 }}>{unlinkedCount} assignment(s) not linked yet: people signed in after the work was assigned to them by name.</span>
+              <button style={{ ...btnStyle, background: TOK.accent, color: '#fff', borderColor: TOK.accent }} disabled={busy} onClick={onLinkNow}>Link now</button>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
             <div style={{ position: 'relative', flex: 1 }}>
               <Search size={13} style={{ position: 'absolute', left: 8, top: 8, color: TOK.muted }} />

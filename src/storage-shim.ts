@@ -46,6 +46,7 @@ import { assembleFromSnapshots, appValueFromV1, appValueFromV2, loadV2Lists, loa
 import { planV2Save } from './planV2Save';
 import { splitProject } from './migrateV2';
 import { executeV2Save, applyWritten } from './execV2Save';
+import { linkChanges, linkGrants, linkRows, linkOps } from './linkAssignments.js';
 import { buildDirectoryIndex } from './directory';
 import { activityDocFor, activityEntryFromDoc } from './activityDoc';
 import { executeRoleChange, wsCacheAfterRoleChange, executeCoordinatorChange } from './execRoleChange';
@@ -395,7 +396,7 @@ export function v2SavedTree(pid: string): Record<string, unknown> | null {
 // failed load is retried on the next save, and that save plans without it
 // (people left unchanged keep their stored uids; a changed pic / contributors makes
 // the planner refuse with 'directory-unavailable' -> reported as 'error', Ruling AH).
-type PlanDirectory = { dirIndex: ReturnType<typeof buildDirectoryIndex> | null; uidByEmail: Map<string, string>; nameByUid: Map<string, string> };
+type PlanDirectory = { dirIndex: ReturnType<typeof buildDirectoryIndex> | null; uidByEmail: Map<string, string>; nameByUid: Map<string, string>; statusByUid: Map<string, string> };
 let dirPromise: Promise<PlanDirectory> | null = null;
 // W3: the People directory changed (DirectoryModal) or a save met an unknown name: reload on next use.
 export function invalidatePlanDirectory(): void { dirPromise = null; }
@@ -408,21 +409,23 @@ function directoryForPlan(): Promise<PlanDirectory> {
       const entries: Array<Record<string, unknown>> = [];
       const uidByEmail = new Map<string, string>();
       const nameByUid = new Map<string, string>();
+      const statusByUid = new Map<string, string>();
       mSnap.forEach((d) => {
         const m = d.data() as Record<string, unknown>;
         entries.push({ email: m.email, displayName: m.displayName, aliases: m.aliases, status: m.status });
         if (m.email) uidByEmail.set(String(m.email).toLowerCase(), d.id);
         if (m.displayName) nameByUid.set(d.id, String(m.displayName));
+        statusByUid.set(d.id, String(m.status ?? ''));
       });
       iSnap.forEach((d) => {
         const m = d.data() as Record<string, unknown>;
         entries.push({ email: m.email || d.id, displayName: m.displayName, aliases: m.aliases, status: m.status });
       });
-      return { dirIndex: buildDirectoryIndex(entries), uidByEmail, nameByUid };
+      return { dirIndex: buildDirectoryIndex(entries), uidByEmail, nameByUid, statusByUid };
     }).catch((e) => {
       console.warn('[storage] directory load for v2 save failed:', e);
       dirPromise = null;
-      return { dirIndex: null, uidByEmail: new Map<string, string>(), nameByUid: new Map<string, string>() };
+      return { dirIndex: null, uidByEmail: new Map<string, string>(), nameByUid: new Map<string, string>(), statusByUid: new Map<string, string>() };
     });
   }
   return dirPromise;
@@ -471,6 +474,63 @@ async function saveV2Project(key: string, value: string, pid: string, loaded: V2
   const error = r.status === 'conflict' && (r as { reason?: string }).reason === 'meta' ? 'conflict-meta' : r.status;
   return { key, value, shared: true, error };
 }
+
+// Ops wave 1 C (review 03/12 R3): Owner "Link now". Assignments stored by name only on
+// the loaded v2 projects (closed projects not opened yet are not loaded, so not listed).
+type LinkChangeSet = ReturnType<typeof linkChanges>;
+export type LinkPreview = {
+  pid: string; name: string;
+  rows: Array<{ kind: string; id: string; name: string; field: string; person: string }>;
+  grants: string[]; skipped: number; conflicts: string[];
+};
+function linkStateOf(loaded: V2Loaded) {
+  const list = (m: Map<string, V2Entry>) => [...m.entries()].map(([id, e]) => ({ id, data: e.data }));
+  return { doc: loaded.meta, tasks: list(loaded.docs.tasks), actions: list(loaded.docs.actions) };
+}
+function linkPlanFor(loaded: V2Loaded, dir: PlanDirectory): LinkChangeSet {
+  return linkChanges({ state: linkStateOf(loaded), dirIndex: dir.dirIndex, uidByEmail: dir.uidByEmail, statusOf: dir.statusByUid });
+}
+export async function linkAssignmentsPreview(): Promise<LinkPreview[]> {
+  invalidatePlanDirectory();
+  const dir = await directoryForPlan();
+  if (!dir.dirIndex) return [];
+  const out: LinkPreview[] = [];
+  for (const [pid, loaded] of v2Loaded) {
+    if (loaded.meta.deletedAt) continue;
+    const r = linkPlanFor(loaded, dir);
+    const rows = linkRows(r.changes).map((x: { kind: string; id: string; name: string; field: string; uid: string }) => ({ kind: x.kind, id: x.id, name: String(x.name), field: x.field, person: dir.nameByUid.get(x.uid) || x.uid }));
+    if (!rows.length && !r.conflicts.length) continue;
+    out.push({ pid, name: String(loaded.meta.name ?? pid), rows, grants: linkGrants(loaded.meta, r.changes), skipped: r.unresolved.length + r.inactive.length + r.mismatch.length, conflicts: r.conflicts });
+  }
+  return out;
+}
+// Grants read access first (addMemberV2), then rewrites the docs through executeV2Save
+// (version-checked; a doc edited meanwhile -> 'conflict', run again). Owner only.
+export async function linkAssignmentsApply(pid: string): Promise<{ status: string; linked: number }> {
+  const user = currentUser;
+  const loaded = v2Loaded.get(pid);
+  if (!user || !loaded) return { status: 'error', linked: 0 };
+  const dir = await directoryForPlan();
+  if (!dir.dirIndex) return { status: 'error', linked: 0 };
+  const r = linkPlanFor(loaded, dir);
+  if (r.conflicts.length) return { status: 'conflict-alias', linked: 0 };
+  for (const uid of linkGrants(loaded.meta, r.changes)) {
+    const st = await addMemberV2(pid, uid);
+    if (st !== 'ok') return { status: st, linked: 0 };
+  }
+  const ops = linkOps(r.changes, loaded.docs);
+  if (!ops.length) return { status: 'ok', linked: 0 };
+  const batches: Array<Array<Record<string, unknown>>> = [];
+  for (let i = 0; i < ops.length; i += LINK_BATCH) batches.push(ops.slice(i, i + LINK_BATCH));
+  bumpWriteEpoch(pid);
+  const res = await executeV2Save(
+    { runTransaction, doc, serverTimestamp, deleteField },
+    { db, wid: WORKSPACE, pid, uid: user.uid, plan: { batches, metaPatch: null } },
+  );
+  if (res.written.length) applyV2Written(loaded, res.written, null);
+  return { status: res.status, linked: res.written.length };
+}
+const LINK_BATCH = 200;
 
 /** Per-user localStorage key for the "currently selected project". */
 function currentProjectKey(uid: string): string {

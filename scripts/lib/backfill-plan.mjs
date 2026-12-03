@@ -8,8 +8,7 @@
 // cannot fix.
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { canonicalPerson } from '../../src/directory.js';
-import { foldName } from '../../src/identity.js';
+import { linkChanges } from '../../src/linkAssignments.js';
 import { stableJson } from './migrate-normalise.mjs';
 
 export const BACKFILL_KIND = 'p2-backfill-uids';
@@ -55,62 +54,15 @@ export function planBackfill({ pid, state, directory, members }) {
   const b = projectBlock(doc, pid);
   if (b) return { ...out, blocked: [b] };
 
-  const dirIndex = directory?.dirIndex || null;
-  const uidByEmail = directory?.uidByEmail || new Map();
-  const statusOf = new Map(arr(members).map((m) => [m.id, m.data?.status ?? null]));
-  const groups = new Set(arr(doc.contributorRegistry).map((g) => foldName(typeof g === 'string' ? g : g?.name || '')).filter(Boolean));
-  const conflictKeys = new Set(arr(dirIndex?.conflicts).map((c) => c.alias));
-  const conflicts = [];
-
-  // -> { uid } when the name is a signed-in active member; else { reason } (null = blank / group).
-  const resolve = (raw, where) => {
-    if (raw == null || (typeof raw === 'string' && !raw.trim())) return null;
-    const s = String(raw);
-    if (groups.has(foldName(s))) return null;
-    const key = s.trim().toLowerCase();
-    if (conflictKeys.has(key) || conflictKeys.has(foldName(s))) {
-      conflicts.push(`${where}: "${s.trim()}" matches more than one person in the directory`);
-      return { reason: 'alias-conflict' };
-    }
-    const p = canonicalPerson(dirIndex, s);
-    if (!p.known) { out.unresolved.push({ where, name: s.trim(), reason: 'not in the directory' }); return { reason: 'unknown' }; }
-    const uid = uidByEmail.get(p.id) || null;
-    if (!uid) { out.unresolved.push({ where, name: s.trim(), reason: `${p.id} has not signed in yet` }); return { reason: 'no-uid' }; }
-    if (statusOf.get(uid) !== 'active') { out.inactive.push({ where, name: s.trim(), uid, status: statusOf.get(uid) ?? 'not in members' }); return { reason: 'inactive' }; }
-    return { uid, email: p.id };
-  };
-
-  const changes = [];
-  for (const kind of ['tasks', 'actions']) {
-    for (const d of arr(state[kind])) {
-      const data = d.data || {};
-      const label = `${kind === 'tasks' ? 'task' : 'action'} ${d.id}`;
-      const fields = [];
-      const pic = resolve(data.pic, `${label} PIC`);
-      if (pic?.uid) {
-        const stored = val(data, 'picUid');
-        if (stored == null) {
-          fields.push({ key: 'picUid', had: hasOwn(data, 'picUid'), before: stored, after: pic.uid });
-          if (val(data, 'picEmail') !== pic.email) fields.push({ key: 'picEmail', had: hasOwn(data, 'picEmail'), before: val(data, 'picEmail'), after: pic.email });
-        } else if (stored !== pic.uid) {
-          out.mismatch.push({ where: label, name: String(data.pic).trim(), stored, resolved: pic.uid });
-        }
-      }
-      if (kind === 'tasks') {
-        const cur = arr(data.contributorUids);
-        const add = [];
-        for (const c of arr(data.contributors)) {
-          const r = resolve(c, `${label} contributor`);
-          if (r?.uid && !cur.includes(r.uid) && !add.includes(r.uid)) add.push(r.uid);
-        }
-        if (add.length) fields.push({ key: 'contributorUids', had: hasOwn(data, 'contributorUids'), before: val(data, 'contributorUids'), after: [...cur, ...add] });
-      }
-      if (fields.length) {
-        changes.push({ kind, id: d.id, name: data.name ?? data.title ?? d.id, status: data.status ?? null, version: data.version ?? 0, fields });
-      }
-    }
-  }
-  if (conflicts.length) return { ...out, blocked: [{ code: 'alias-conflict', detail: [...new Set(conflicts)].join('; ') }] };
+  const r = linkChanges({
+    state,
+    dirIndex: directory?.dirIndex || null,
+    uidByEmail: directory?.uidByEmail || new Map(),
+    statusOf: new Map(arr(members).map((m) => [m.id, m.data?.status ?? null])),
+  });
+  Object.assign(out, { mismatch: r.mismatch, unresolved: r.unresolved, inactive: r.inactive });
+  const { changes } = r;
+  if (r.conflicts.length) return { ...out, blocked: [{ code: 'alias-conflict', detail: r.conflicts.join('; ') }] };
 
   // Ruling G: grant read access to everyone this run links (restricted projects only;
   // a department project is readable by every active member already). Never revoked.
