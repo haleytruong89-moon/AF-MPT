@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeActivityIndex, computeActivityIndexWithTrend, rankCoachingPriorities, cadenceScore, taskHandInDate, deliverySample, topDeliveryRates } from '../../src/coaching.js';
+import { computeActivityIndex, computeActivityIndexWithTrend, rankCoachingPriorities, cadenceScore, taskHandInDate, handInDateOf, deliverySample, topDeliveryRates } from '../../src/coaching.js';
 
 // Audit 27/11, hand-computed. Today = Wed 10 Dec 2026; task window 12 weeks, action window 4 weeks.
 const NOW = new Date(2026, 11, 10, 12, 0);
@@ -57,6 +57,13 @@ describe('Coaching engine (audit 27/11)', () => {
     expect(cur.get('Lan').delivery.hardTotal).toBe(1);
     const prev = computeActivityIndex(p, { now: NOW, taskFrom: new Date(2026, 5, 24), taskTo: new Date(2026, 8, 16, 23), actionFrom: new Date(2026, 9, 15), actionTo: new Date(2026, 10, 11, 23) });
     expect(prev.get('Lan')?.delivery.hardTotal ?? 0).toBe(0);
+  });
+
+  it('CO-HI handInDateOf ignores status; taskHandInDate needs Completed', () => {
+    const t = { approvedAt: 'A', closeRequestHistory: [{ status: 'Approved', decidedAt: 'A', submittedAt: 'S' }] };
+    expect(handInDateOf(t)).toBe('S');
+    expect(taskHandInDate(t)).toBeNull();
+    expect(taskHandInDate({ ...t, status: 'Completed' })).toBe('S');
   });
 
   it('CG-6 hand-in date helper and the priorities banner use the same sample as the table', () => {

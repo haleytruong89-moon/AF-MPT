@@ -34,3 +34,24 @@ describe('personDelivery', () => {
     ]);
   });
 });
+
+describe('closeTiming hand-in (review 03/12 S1, HOD Q3 27/11)', () => {
+  const approved = (submittedAt, approvedAt) => ({
+    end: '2026-11-20', approvedAt, approvedAtSource: 'activity',
+    closeRequestHistory: [{ status: 'Approved', submittedAt, decidedAt: approvedAt }],
+  });
+  it('CT-2 handed in on time, approved late = on time', () => {
+    expect(closeTiming(approved('2026-11-20T09:00:00Z', '2026-11-25T09:00:00Z')))
+      .toMatchObject({ kind: 'on-time', lateDays: 0, handedInOn: '2026-11-20T09:00:00Z', closedOn: new Date('2026-11-25T09:00:00Z') });
+  });
+  it('CT-3 handed in late counts days from the hand-in', () => {
+    expect(closeTiming(approved('2026-11-22T09:00:00Z', '2026-11-25T09:00:00Z'))).toMatchObject({ kind: 'late', lateDays: 2 });
+  });
+  it('CT-4 hand-in after 17:00 UTC is the next Vietnam day', () => {
+    expect(closeTiming(approved('2026-11-20T17:30:00Z', '2026-11-21T02:00:00Z'))).toMatchObject({ kind: 'late', lateDays: 1 });
+  });
+  it('CT-5 a reopened task (history decided at another time) uses approvedAt', () => {
+    const t = { end: '2026-11-20', approvedAt: '2026-11-23T09:00:00Z', closeRequestHistory: [{ status: 'Approved', submittedAt: '2026-11-10T09:00:00Z', decidedAt: '2026-11-11T09:00:00Z' }] };
+    expect(closeTiming(t)).toMatchObject({ kind: 'late', lateDays: 3, handedInOn: '2026-11-23T09:00:00Z' });
+  });
+});

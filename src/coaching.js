@@ -78,12 +78,20 @@ export function cadenceScore(days) {
   return Math.max(0, Math.min(100, Math.round(s)));
 }
 
-/** CO-1 / Q3: the date a Completed task counts as handed in, or null (not rated). */
-export function taskHandInDate(task) {
-  if (!task || task.status !== 'Completed') return null;
+/**
+ * Review 03/12 S1: the date a closed task counts as handed in — the submit time of the approval
+ * that closed it, else approvedAt. Status-free (delivery.js uses it for every page).
+ */
+export function handInDateOf(task) {
+  if (!task) return null;
   const h = arr(task.closeRequestHistory)[0];
   if (h && h.status === 'Approved' && h.submittedAt && (!task.approvedAt || h.decidedAt === task.approvedAt)) return h.submittedAt;
   return task.approvedAt || null;
+}
+
+/** CO-1 / Q3: the date a Completed task counts as handed in, or null (not rated). */
+export function taskHandInDate(task) {
+  return task && task.status === 'Completed' ? handInDateOf(task) : null;
 }
 
 export function trendOf(curr, prev, { inverted = false } = {}) {
