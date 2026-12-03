@@ -203,6 +203,19 @@ service cloud.firestore {
         || isDirectoryOwner();
     }
 
+    // Ops wave 1 B (review 03/12 R1): every v2 save also sets changedAt on the
+    // project doc, so other tabs re-read only projects whose stamp moved. Any
+    // reader of a v2 project (active member and project member, or department
+    // visibility) may write that one key, set to the server time. get():
+    // members/{me} = 1 (Owner writes go through the Owner branch).
+    function changeStampOnly(pid) {
+      return resource.data.get('schemaVersion', 1) == 2
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['changedAt'])
+        && request.resource.data.changedAt == request.time
+        && isActiveMember('main')
+        && projectMemberIn(resource.data);
+    }
+
     match /workspaces/main/projects/{pid} {
 
       // P2.3 Ruling V: a schemaVersion 2 doc is also readable per
@@ -256,6 +269,7 @@ service cloud.firestore {
             && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null))
         ) && projectGateOk())
         || (resource.data.get('schemaVersion', 1) == 2 && isDirectoryOwner())
+        || changeStampOnly(pid)
       );
 
       // DELETE (hard). v1 doc: per-project owners (soft delete via
@@ -1522,6 +1536,28 @@ service cloud.firestore {
         && d.get('status', null) in ['closed', 'open']
         && d.get('log', []) is list;
     }
+    // Ops wave 1 B (review 03/12 R1): approximate document reads per Vietnam
+    // day, added by every client with increment(); the Owner reads them in
+    // Workspace settings. Only 'reads' (growing by at most 100,000 per write)
+    // and 'updatedAt' (server time). No delete.
+    match /workspaces/main/usage/{day} {
+      allow read: if isDirectoryOwner();
+      allow create: if isActiveMember('main')
+        && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['reads', 'updatedAt'])
+        && request.resource.data.reads is int
+        && request.resource.data.reads > 0
+        && request.resource.data.reads <= 100000
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isActiveMember('main')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reads', 'updatedAt'])
+        && request.resource.data.reads is int
+        && request.resource.data.reads > resource.data.reads
+        && request.resource.data.reads <= resource.data.reads + 100000
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /workspaces/{wid}/creditYears/{year} {
       allow read: if isSmartOSC() && (isWsOwner(wid) || isActiveMember(wid));
       allow create, update: if isSmartOSC() && isWsOwner(wid) && creditYearDocOk(request.resource.data, year);
