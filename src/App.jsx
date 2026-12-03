@@ -31,7 +31,8 @@ import { DEFAULT_CREDIT_POINTS, weightsOverflow, taskCounts, effectiveWeights as
 import { LIFETIME, vnYear, creditRowsForPeriod, creditPeriodYears } from './creditYears.js';
 import { isClosedProject, closePatch, reopenPatch, nextYearName, copyStructure } from './projectLifecycle.js';
 import { effortMatrix, cellText, effortTable, effortPeople } from './effortReport.js';
-import { yearPrecheck, yearCloseRefusal, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, mergeReports, myCreditFromSnapshot, krByPerson, mergeKrPerPic, myKrFromSnapshot } from './creditYearClose.js';
+import { useLifetimeCredits } from './useLifetimeCredits.js';
+import { yearPrecheck, yearCloseRefusal, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, lifetimeReport, myCreditFromSnapshot, krByPerson, mergeKrPerPic, myKrFromSnapshot } from './creditYearClose.js';
 import { loadCreditYearDocs, loadYearSnapshot, writeYearSnapshot, saveYearDoc, loadMyYearPerson } from './creditYearsStore';
 import { loadKrCreditInputs } from './keyResultsStore';
 import { krCreditFor, krTotal } from './keyResults.js';
@@ -8062,7 +8063,7 @@ function ActivityDashboardView({ projects, onProjectUpdate, isOwner = false, onO
     () => computeActivityIndexWithTrend(projects, { actionWeeks, taskWeeks }, dirIndex),
     [projects, actionWeeks, taskWeeks, dirIndex]
   );
-  const picCredits = useMemo(() => computeWorkspaceCredits(projects, LIFETIME, dirIndex).perPic, [projects, dirIndex]);
+  const { perPic: picCredits } = useLifetimeCredits({ projects, dirIndex, isOwner, compute: computeWorkspaceCredits });
   const priorities = useMemo(() => rankCoachingPriorities(indexMap, 3), [indexMap]);
 
   const picList = useMemo(() => {
@@ -9616,7 +9617,13 @@ function getLastActivityForMember(member, projects, dirIndex = null) {
 
 // v30 Phase 3 — Per-member workload aggregation. Reuses computeMyWork
 // (isOwner=false so deadline_approval items don't leak into member counts).
-function computeTeamOverview(projects, members, dirIndex = null) {
+// Review 03/12 S2: lifetimePerPic (useLifetimeCredits) gives the same lifetime figure as Credits.
+const creditRowOf = (c) => {
+  const earned = c?.earned || 0;
+  const projected = c?.projected || 0;
+  return { earned, projected, pct: projected > 0 ? (earned / projected) * 100 : 0, perProject: [] };
+};
+function computeTeamOverview(projects, members, dirIndex = null, lifetimePerPic = null) {
   const wl = personWorkload(projects, { keyOf: (raw) => personKey(dirIndex, raw) });
   const hrs = personHours(projects, { keyOf: (raw) => personKey(dirIndex, raw), month: currentMonthVN(new Date()) });
   return (members || []).map((m) => {
@@ -9633,7 +9640,10 @@ function computeTeamOverview(projects, members, dirIndex = null) {
       awaitingApproval: w.awaitingApproval,
       tasksContributing: myWork.tasksContributing.length,
       actionItemsOpen,
-      credit: myWork.credit,
+      credit: lifetimePerPic
+        ? creditRowOf([...new Set([meKey(dirIndex, m.name, null), key])].map((k) => lifetimePerPic.get(k)).filter(Boolean)
+          .reduce((s, c) => ({ earned: s.earned + c.earned, projected: s.projected + c.projected }), { earned: 0, projected: 0 }))
+        : myWork.credit,
       lastActivity: getLastActivityForMember(m, projects, dirIndex),
       hours: h.hours,
       noDates: h.noDates,
@@ -9696,9 +9706,10 @@ function TeamOverviewView({ projects, teamMembers, currentAuthor, onImpersonate 
   const dirIndex = useContext(DirectoryIndexContext);
   const [sortBy, setSortBy] = useState('overdue'); // overdue | name | tasks | credit | activity
 
+  const { perPic: lifetimePerPic } = useLifetimeCredits({ projects, dirIndex, isOwner: true, compute: computeWorkspaceCredits });
   const teamData = useMemo(
-    () => computeTeamOverview(projects, teamMembers, dirIndex),
-    [projects, teamMembers, dirIndex]
+    () => computeTeamOverview(projects, teamMembers, dirIndex, lifetimePerPic),
+    [projects, teamMembers, dirIndex, lifetimePerPic]
   );
 
   const sorted = useMemo(() => {
@@ -11890,6 +11901,12 @@ function MyWorkView({
     () => computeMyWork(author, projects, isOwner, lastSeenAt, dirIndex, authorEmail, me.readOnly ? null : me.uid),
     [projects, author, isOwner, lastSeenAt, dirIndex, authorEmail, me.readOnly, me.uid]
   );
+  // Review 03/12 S2: the header shows this year's earned credit (never frozen), not a lifetime sum.
+  const yearEarned = useMemo(() => {
+    const per = computeWorkspaceCredits(projects, currentYearVN(), dirIndex).perPic;
+    const keys = dirIndex ? [...new Set([meKey(dirIndex, author, authorEmail), personKey(dirIndex, author)])] : [meKey(dirIndex, author, authorEmail)];
+    return keys.reduce((s, k) => s + (per.get(k)?.earned || 0), 0);
+  }, [projects, dirIndex, author, authorEmail]);
   const myRaid = useMemo(
     () => computeMyRaid(author, projects, isOwner, me.readOnly ? null : me.uid, isMeFor(dirIndex, author, authorEmail)),
     [projects, author, isOwner, me.readOnly, me.uid, dirIndex, authorEmail]
@@ -12203,7 +12220,7 @@ function MyWorkView({
             <div style={{ display: 'flex', gap: 14, marginTop: 8, flexWrap: 'wrap', fontSize: 11.5, color: TOK.muted }}>
               {counts.owned > 0 && <span>📋 {counts.owned} tasks owned</span>}
               {myWork.tasksContributing.length > 0 && <span>🤝 {myWork.tasksContributing.length} contributing</span>}
-              {myWork.credit.earned > 0 && <span>📊 {(Math.round(myWork.credit.earned * 10) / 10)} cp earned</span>}
+              {yearEarned > 0 && <span>📊 {(Math.round(yearEarned * 10) / 10)} cp earned in {currentYearVN()}</span>}
             </div>
           </div>
         </div>
@@ -12671,8 +12688,10 @@ function CreditReportView({ projects, isOwner, showToast, dialogs, author, authU
     if (selectedYear !== LIFETIME) {
       return closedYears.includes(selectedYear) ? (snapCache[selectedYear] || EMPTY_CREDIT_REPORT) : live(selectedYear);
     }
-    if (!closedYears.length) return { ...computeWorkspaceCredits(projects, LIFETIME, dirIndex), krPerPic: mergeKrPerPic(allYears.map(liveKr)) };
-    return mergeReports(allYears.map((y) => (closedYears.includes(y) ? snapCache[y] : live(y))));
+    return lifetimeReport({
+      years: allYears, closedYears, snapOf: (y) => snapCache[y] || null, liveOf: live,
+      liveLifetime: () => ({ ...computeWorkspaceCredits(projects, LIFETIME, dirIndex), krPerPic: mergeKrPerPic(allYears.map(liveKr)) }),
+    });
   }, [projects, selectedYear, dirIndex, closedYears, snapCache, allYears, krCache, personOfUid]);
   const krPerPic = report.krPerPic || new Map();
   // Audit 27/11: points of each pool nobody can earn today (tasks without a PIC, no task at all).

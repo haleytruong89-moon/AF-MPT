@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { yearPrecheck, personDocId, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, mergeReports, myCreditFromSnapshot, CREDIT_TZ } from '../../src/creditYearClose.js';
+import { yearPrecheck, personDocId, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, mergeReports, myCreditFromSnapshot, CREDIT_TZ, lifetimeReport } from '../../src/creditYearClose.js';
 import { effortMatrix } from '../../src/effortReport.js';
 
 // G3, hand-computed. CRP 2026: Lan 10 cp t1 (closed 30/03, on time), t2 shared (Lan 4 + Minh 4,
@@ -98,5 +98,26 @@ describe('G3b my record from the snapshot', () => {
     expect(rec.map((c) => [c.project.id, c.project.name, c.earned, c.projected, c.locked])).toEqual([['A', 'CRP', 4, 4, true], ['B', 'AF 2026 Operation', 2, 2, true]]);
     expect(rec[0].rows).toEqual([{ taskId: 't2', taskName: 'T2', sharePct: 50, projected: 4, earned: 4, credited: true }]);
     expect(myCreditFromSnapshot(null)).toEqual([]);
+  });
+});
+
+describe('lifetimeReport (review 03/12 S2)', () => {
+  const rep = (k, earned) => ({ totalCp: earned, perProject: new Map(), perPic: new Map([[k, { earned, projected: earned, name: k }]]) });
+  it('LR-1 no closed year = the live lifetime report', () => {
+    const live = rep('lan', 9);
+    expect(lifetimeReport({ years: [2026], closedYears: [], snapOf: () => null, liveOf: () => rep('lan', 1), liveLifetime: () => live })).toBe(live);
+  });
+  it('LR-2 closed years from the snapshot, open years live', () => {
+    const r = lifetimeReport({
+      years: [2027, 2026], closedYears: [2026],
+      snapOf: (y) => (y === 2026 ? rep('lan', 5) : null),
+      liveOf: (y) => (y === 2027 ? rep('lan', 2) : rep('lan', 100)),
+      liveLifetime: () => rep('lan', 999),
+    });
+    expect(r.perPic.get('lan').earned).toBe(7);
+  });
+  it('LR-3 a closed year whose snapshot is not loaded yet counts nothing (caller shows loading)', () => {
+    const r = lifetimeReport({ years: [2026], closedYears: [2026], snapOf: () => null, liveOf: () => rep('lan', 3), liveLifetime: () => rep('lan', 3) });
+    expect(r.perPic.size).toBe(0);
   });
 });
