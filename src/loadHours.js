@@ -113,11 +113,11 @@ export function worseLevel(a, b) {
   return (LEVEL_RANK[b] || 0) > (LEVEL_RANK[a] || 0) ? b : (LEVEL_RANK[a] != null ? a : 'balanced');
 }
 
-/** Count-based level (W3-D2): >= N open or >= M overdue overloaded (Settings → Workload; 6 / 2), >= 3 open stretched. */
+/** Count-based level (W3-D2), Settings → Workload: >= N open or >= M overdue overloaded (6 / 2), >= K open stretched (3). */
 export function countLevel({ openTasks = 0, overdueTasks = 0 } = {}) {
   const w = currentConfig().workload;
   if (openTasks >= w.overloadOpen || overdueTasks >= w.overloadOverdue) return 'overloaded';
-  if (openTasks >= 3) return 'stretched';
+  if (openTasks >= w.stretchedOpen) return 'stretched';
   return 'balanced';
 }
 

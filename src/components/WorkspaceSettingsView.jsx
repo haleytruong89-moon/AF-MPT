@@ -14,6 +14,7 @@ const card = { border: '1px solid ' + TOK.line, borderRadius: 10, background: TO
 const LABELS = {
   capacity: { defaultHours: ['Default hours per person per month', 'h'] },
   workload: {
+    stretchedOpen: ['Stretched (amber) at open tasks (Planned + In Progress) ≥', 'tasks'],
     overloadOpen: ['Overloaded at open tasks (Planned + In Progress) ≥', 'tasks'],
     overloadOverdue: ['Overloaded at overdue tasks ≥', 'tasks'],
     hoursAmberPct: ['Stretched (amber) from hours ≥', '% of capacity'],

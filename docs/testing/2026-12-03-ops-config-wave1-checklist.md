@@ -29,3 +29,4 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | E5 | E1 | Workload: overloaded at 8 open tasks, Save; Team + Portfolio | A person with 6–7 open tasks no longer red (same on both pages) |
 | E6 | E1 | Reminders: escalate after 5 working days, Save; a close request waiting 4 working days | Not escalated; "Reset to default" puts 3 back |
 | E7 | E1 | Type 0 or 2.5 in a number, or amber ≥ red | Save disabled, message "Enter a whole number from … to …" / "amber … below the red" |
+| E8 | E1b | Workload: stretched at 4 open tasks, Save; Team | A person with 3 open tasks (no overdue, no hours) shows balanced, with 4 stretched; stretched ≥ overloaded → Save disabled |

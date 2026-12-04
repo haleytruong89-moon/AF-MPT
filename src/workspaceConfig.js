@@ -7,14 +7,14 @@
 export const DEFAULT_CONFIG = Object.freeze({
   calendar: Object.freeze({ holidays: Object.freeze([]) }), // [{ date: 'YYYY-MM-DD', label }]
   capacity: Object.freeze({ defaultHours: 150 }),
-  workload: Object.freeze({ overloadOpen: 6, overloadOverdue: 2, hoursAmberPct: 80, hoursRedPct: 100 }),
+  workload: Object.freeze({ stretchedOpen: 3, overloadOpen: 6, overloadOverdue: 2, hoursAmberPct: 80, hoursRedPct: 100 }),
   reminders: Object.freeze({ escalationDays: 3, staleDays: 7, raidReviewDays: 7, rejectedKeepDays: 14, sentKeepDays: 7 }),
 });
 
 // [min, max] for every whole-number field.
 export const FIELD_RANGES = Object.freeze({
   capacity: { defaultHours: [1, 300] },
-  workload: { overloadOpen: [1, 50], overloadOverdue: [1, 50], hoursAmberPct: [10, 200], hoursRedPct: [10, 300] },
+  workload: { stretchedOpen: [1, 50], overloadOpen: [1, 50], overloadOverdue: [1, 50], hoursAmberPct: [10, 200], hoursRedPct: [10, 300] },
   reminders: { escalationDays: [1, 30], staleDays: [1, 90], raidReviewDays: [1, 90], rejectedKeepDays: [1, 90], sentKeepDays: [1, 90] },
 });
 
@@ -60,6 +60,7 @@ export function sectionError(section, value) {
     if (e) return `${key}: ${e}`;
   }
   if (section === 'workload' && value.hoursAmberPct >= value.hoursRedPct) return 'The amber level must be below the red level';
+  if (section === 'workload' && value.stretchedOpen >= value.overloadOpen) return 'Stretched must start below overloaded (open tasks)';
   return null;
 }
 
@@ -89,6 +90,10 @@ export function configFrom(raw) {
   if (out.workload.hoursAmberPct >= out.workload.hoursRedPct) {
     warn('workload amber >= red');
     out.workload = { ...out.workload, hoursAmberPct: DEFAULT_CONFIG.workload.hoursAmberPct, hoursRedPct: DEFAULT_CONFIG.workload.hoursRedPct };
+  }
+  if (out.workload.stretchedOpen >= out.workload.overloadOpen) {
+    warn('workload stretched >= overloaded open tasks');
+    out.workload = { ...out.workload, stretchedOpen: DEFAULT_CONFIG.workload.stretchedOpen, overloadOpen: DEFAULT_CONFIG.workload.overloadOpen };
   }
   return out;
 }

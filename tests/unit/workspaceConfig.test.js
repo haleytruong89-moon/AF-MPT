@@ -43,7 +43,8 @@ describe('configFrom', () => {
   it('WC-4 sectionError / fieldError', () => {
     expect(fieldError('reminders', 'escalationDays', 3)).toBeNull();
     expect(fieldError('reminders', 'escalationDays', 3.5)).toMatch(/whole number from 1 to 30/);
-    expect(sectionError('workload', { overloadOpen: 6, overloadOverdue: 2, hoursAmberPct: 100, hoursRedPct: 100 })).toMatch(/amber/);
+    expect(sectionError('workload', { stretchedOpen: 3, overloadOpen: 6, overloadOverdue: 2, hoursAmberPct: 100, hoursRedPct: 100 })).toMatch(/amber/);
+    expect(sectionError('workload', { stretchedOpen: 6, overloadOpen: 6, overloadOverdue: 2, hoursAmberPct: 80, hoursRedPct: 100 })).toMatch(/Stretched must start below/);
     expect(sectionError('calendar', { holidays: [{ date: '2027-01-01', label: 'New year' }, { date: '2027-01-01', label: 'x' }] })).toMatch(/twice/);
     expect(sectionError('calendar', { holidays: [{ date: '1/1/2027', label: '' }] })).toMatch(/not a date/);
     expect(sectionError('capacity', { defaultHours: 160 })).toBeNull();
@@ -87,7 +88,9 @@ describe('thresholds follow Settings', () => {
 
   it('TH-2 workload and capacity', () => {
     expect(countLevel({ openTasks: 6 })).toBe('overloaded');
-    withConfig({ workload: { overloadOpen: 8, overloadOverdue: 3, hoursAmberPct: 70, hoursRedPct: 110 }, capacity: { defaultHours: 120 } });
+    expect(countLevel({ openTasks: 3 })).toBe('stretched');
+    withConfig({ workload: { stretchedOpen: 5, overloadOpen: 8, overloadOverdue: 3, hoursAmberPct: 70, hoursRedPct: 110 }, capacity: { defaultHours: 120 } });
+    expect(countLevel({ openTasks: 4 })).toBe('balanced');
     expect(countLevel({ openTasks: 6 })).toBe('stretched');
     expect(countLevel({ overdueTasks: 3 })).toBe('overloaded');
     expect(loadLevel({ hours: 130, capacity: 120 })).toBe('stretched');
