@@ -36,3 +36,9 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | E12 | E2 | Hide every item of a list, or give two items the same name | Save disabled, message "Keep at least one … shown" / "… listed twice" / "same name" |
 | E13 | E2 | Departments: add "Purchasing"; New project → Project settings → Contributor registry | Default contributors = shown departments (with Purchasing); "Seed defaults" uses the same list |
 | E14 | E2 | People directory → edit a person | Department is a picker of the shown departments; a person whose department was typed before keeps it, marked "(not in list)" |
+| F1 | F | Owner: Project settings of a v2 project | Box "Visibility" shows Restricted or Department; PM / member see no button |
+| F2 | F | Restricted project → Make department-visible… | Confirm lists the active people outside the project who will be able to view and comment; after OK, Activity "Visibility: Restricted → Department"; that person (other PC) sees the project after reload |
+| F3 | F | Department project where someone outside the members holds an open task → Make restricted… | Message lists that person and the task; nothing changes. Add them in Members, try again → confirm lists who will no longer see it; OK → Activity "Visibility: Department → Restricted" |
+| F4 | F | New project → Copy structure from a project with members, a Coordinator, Department visibility and a Chat webhook | "Also copy" lists each one, ticked; a deactivated person is not listed |
+| F5 | F | Create with every box ticked; open the new project | Members, Coordinator (Roles…), Visibility Department, webhook in Project settings; Activity has a line for each |
+| F6 | F | Copy structure again, untick everything | New project restricted, only you and the people given a role; no webhook |

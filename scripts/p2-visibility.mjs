@@ -17,14 +17,13 @@ import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { hash16, projectBlock } from './lib/backfill-plan.mjs';
 import { docsOf, openDb, nameLookup } from './p2-migrate.mjs';
+import { VISIBILITIES, restrictLockout, outsideMembers } from '../src/visibilityCheck.js';
 
 const WID = 'main';
 const PROJECTS = `workspaces/${WID}/projects`;
 export const VIS_KIND = 'p2-visibility';
 export const VIS_STAMP = 'p2-visibility';
-export const VISIBILITIES = ['restricted', 'department'];
-const OPEN_TASK = new Set(['Planned', 'InProgress', 'Submitted']);
-const CLOSED_ACTION = new Set(['Done', 'Cancelled', 'Dropped']);
+export { VISIBILITIES };
 const arr = (v) => (Array.isArray(v) ? v : []);
 const fail = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
 const strip = (list) => list.map(({ id, data }) => ({ id, data }));
@@ -45,23 +44,13 @@ export function prepareVisibility({ pid, state, members, to }) {
   const from = doc.visibility ?? 'restricted';
   const fingerprint = fingerprintOf(doc);
   if (from === to) return { ...out, from, noop: true, fingerprint };
-  const inProject = new Set(arr(doc.memberUids));
-  const outside = arr(members).filter((m) => m.data?.status === 'active' && !inProject.has(m.id)).map((m) => m.id).sort();
+  // Ops wave 1 F: the checks live in src/visibilityCheck.js (shared with Project settings).
+  const outside = outsideMembers({ memberUids: doc.memberUids, activeUids: arr(members).filter((m) => m.data?.status === 'active').map((m) => m.id) });
   const gain = to === 'department' ? outside : [];
   const lose = to === 'restricted' ? outside : [];
-  const lockout = [];
-  if (to === 'restricted') {
-    const add = (uid, where) => { if (uid && !inProject.has(uid)) lockout.push({ uid, where }); };
-    for (const t of arr(state.tasks)) {
-      if (!OPEN_TASK.has(t.data?.status)) continue;
-      add(t.data?.picUid, `task ${t.id} PIC`);
-      for (const u of arr(t.data?.contributorUids)) add(u, `task ${t.id} contributor`);
-    }
-    for (const a of arr(state.actions)) {
-      if (CLOSED_ACTION.has(a.data?.status)) continue;
-      add(a.data?.picUid, `action ${a.id} PIC`);
-    }
-  }
+  const lockout = to === 'restricted'
+    ? restrictLockout({ memberUids: doc.memberUids, tasks: state.tasks, actions: state.actions }).map(({ uid, where }) => ({ uid, where }))
+    : [];
   const base = { ...out, from, gain, lose, lockout, fingerprint };
   if (lockout.length) return { ...base, blocked: [{ code: 'lockout', detail: LOCKOUT_MESSAGE }] };
   return { ...base, planHash: hash16({ kind: VIS_KIND, pid, fingerprint, from, to, gain, lose }) };

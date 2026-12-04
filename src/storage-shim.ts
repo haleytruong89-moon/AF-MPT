@@ -356,6 +356,90 @@ export async function addMemberV2(pid: string, uid: string): Promise<'ok' | 'den
     }
   });
 }
+/**
+ * Ops wave 1 F: add several members to a v2 project in one write (Owner; roll-forward). Same
+ * patch shape as addMemberV2; the loaded cache follows on success.
+ */
+export async function addMembersV2(pid: string, uids: string[]): Promise<'ok' | 'denied' | 'error'> {
+  await getUser();
+  bumpWriteEpoch(pid);
+  return await projectWriteQueue.run(`project:${pid}`, async () => {
+    try {
+      const loaded = v2Loaded.get(pid);
+      const cur = loaded && Array.isArray(loaded.meta.memberUids) ? (loaded.meta.memberUids as string[]) : [];
+      const add = [...new Set(uids)].filter((u) => u && !cur.includes(u));
+      if (!add.length) return 'ok';
+      const rolesMap = (loaded?.meta.roles ?? {}) as Record<string, unknown>;
+      const roleKeys: Record<string, string> = {};
+      for (const u of add) if (!(u in rolesMap)) roleKeys[`roles.${u}`] = 'member';
+      await updateDoc(PROJECT_REF(pid), {
+        memberUids: arrayUnion(...add), memberIds: arrayUnion(...add), ...roleKeys,
+        updatedAt: serverTimestamp(),
+      });
+      if (loaded) loaded.meta = { ...loaded.meta, memberUids: [...cur, ...add] };
+      return 'ok';
+    } catch (e) {
+      console.warn('[storage] add members failed:', pid, e);
+      return (e as { code?: string })?.code === 'permission-denied' ? 'denied' : 'error';
+    }
+  });
+}
+
+/**
+ * Ops wave 1 F: what the visibility checks need from a loaded v2 project (copies), or null when
+ * the project is not loaded as v2. Tasks / actions are [{ id, data }] (src/visibilityCheck.js).
+ */
+export function visibilityStateNow(pid: string): {
+  visibility: string; memberUids: string[]; coordinatorUids: string[];
+  tasks: { id: string; data: Record<string, unknown> }[]; actions: { id: string; data: Record<string, unknown> }[];
+} | null {
+  const loaded = v2Loaded.get(pid);
+  if (!loaded) return null;
+  const list = (m: Map<string, V2Entry>) => [...m].map(([id, e]) => ({ id, data: e.data }));
+  const uids = (v: unknown) => (Array.isArray(v) ? v.filter((u): u is string => typeof u === 'string' && !!u) : []);
+  return {
+    visibility: loaded.meta.visibility === 'department' ? 'department' : 'restricted',
+    memberUids: uids(loaded.meta.memberUids),
+    coordinatorUids: uids(loaded.meta.coordinatorUids),
+    tasks: list(loaded.docs.tasks),
+    actions: list(loaded.docs.actions),
+  };
+}
+
+/**
+ * Ops wave 1 F: Owner sets a v2 project's visibility. In a transaction that refuses when the
+ * stored members changed since `expectMemberUids` (the checks ran on them). The loaded cache
+ * follows on success.
+ */
+export async function setVisibilityV2(
+  pid: string,
+  to: 'restricted' | 'department',
+  expectMemberUids: string[],
+): Promise<'ok' | 'changed' | 'denied' | 'error'> {
+  await getUser();
+  bumpWriteEpoch(pid);
+  return await projectWriteQueue.run(`project:${pid}`, async () => {
+    try {
+      const status = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(PROJECT_REF(pid));
+        const d = snap.exists() ? snap.data() : null;
+        const now = Array.isArray(d?.memberUids) ? [...(d!.memberUids as string[])].sort() : [];
+        if (!d || d.schemaVersion !== 2 || JSON.stringify(now) !== JSON.stringify([...expectMemberUids].sort())) return 'changed' as const;
+        tx.update(PROJECT_REF(pid), { visibility: to, updatedAt: serverTimestamp() });
+        return 'ok' as const;
+      });
+      if (status === 'ok') {
+        const loaded = v2Loaded.get(pid);
+        if (loaded) loaded.meta = { ...loaded.meta, visibility: to };
+      }
+      return status;
+    } catch (e) {
+      console.warn('[storage] set visibility failed:', pid, e);
+      return (e as { code?: string })?.code === 'permission-denied' ? 'denied' : 'error';
+    }
+  });
+}
+
 export async function removeMemberV2(pid: string, uid: string): Promise<'ok' | 'denied' | 'error'> {
   await getUser();
   bumpWriteEpoch(pid);

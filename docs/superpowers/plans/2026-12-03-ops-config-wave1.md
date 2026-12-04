@@ -504,6 +504,7 @@ Spec §3.6. Branch `feat/ops-f-visibility`.
 - `src/visibilityCheck.js` (pure, shared with `scripts/p2-visibility.mjs`): `restrictBlockers(project, memberUids, dirIndex) -> [{ name, items }]`.
 - Project settings: Visibility select (Owner), blockers listed, activity `visibility_changed`.
 - Roll-forward (`App.jsx ~15021-15084`, `projectLifecycle.js copyStructure`): copy `memberUids`/`memberIds`, `coordinatorUids`, `visibility`, webhook — each a checkbox in the preview, default on.
+- As built: `src/visibilityCheck.js` (`visibilityOf`, `restrictLockout({ memberUids, tasks, actions })`, `outsideMembers`, `lockoutByPerson`, `rollForwardAccess`); `scripts/p2-visibility.mjs` imports it (same output). Shim: `visibilityStateNow(pid)` (from the loaded v2 cache), `setVisibilityV2(pid, to, expectMemberUids)` (transaction; `changed` when members moved since the check), `addMembersV2(pid, uids)` (one arrayUnion write). Project settings → box **Visibility** (Owner, saved at once, not with Save); Restricted refused while a non-member holds open work (listed per person). New project → "Also copy" (members, Coordinators, Department visibility, Chat webhook; active people only, Owner left out). Activity `visibility_changed` (before / after), `members_added`, `role_changed` for Coordinators. Rules test `tests/rules/w12-visibility-app.test.js` (no rules change).
 
 ## PR G — Archive (outline)
 
