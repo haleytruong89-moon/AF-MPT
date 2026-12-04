@@ -6,7 +6,7 @@ import {
   MessageSquare, Search, FolderPlus, FileDown,
   FileUp, Activity, ArrowRightLeft, Info, RefreshCw, UserCircle,
   Move, FileText, History, Grip, HelpCircle, BookOpen, Users, Maximize2, Link as LinkIcon,
-  AlertCircle, BarChart3, ClipboardList, Compass, Hourglass, Lock, Pin, Send, TrendingUp, Unlock, Mail
+  AlertCircle, BarChart3, ClipboardList, Compass, Hourglass, Lock, Pin, Send, TrendingUp, Unlock, Mail, Archive
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { SearchModal, useSearchHotkey } from './components/SearchModal';
@@ -30,7 +30,7 @@ import { personDelivery } from './delivery.js';
 import { vnDate, todayVN } from './vnDate.js';
 import { DEFAULT_CREDIT_POINTS, weightsOverflow, taskCounts, effectiveWeights as getEffectiveWeights, defaultCreditShares as computeDefaultCreditShares, computeProjectCredits, programHasWork, wsHasWork } from './creditCalc.js';
 import { LIFETIME, vnYear, creditRowsForPeriod, creditPeriodYears } from './creditYears.js';
-import { isClosedProject, closePatch, reopenPatch, nextYearName, copyStructure } from './projectLifecycle.js';
+import { isClosedProject, closePatch, reopenPatch, nextYearName, copyStructure, isArchivedProject, archivePatch, unarchivePatch, openItemsCount } from './projectLifecycle.js';
 import { effortMatrix, cellText, effortTable, effortPeople } from './effortReport.js';
 import { useLifetimeCredits } from './useLifetimeCredits.js';
 import { yearPrecheck, yearCloseRefusal, buildYearSnapshot, reopenYearDoc, reportFromSnapshot, lifetimeReport, myCreditFromSnapshot, krByPerson, mergeKrPerPic, myKrFromSnapshot } from './creditYearClose.js';
@@ -78,6 +78,8 @@ import { KeyResultsView } from './components/KeyResultsView';
 import { AdhocCaseModal } from './components/AdhocCaseModal';
 import { AdhocReviewModal } from './components/AdhocReviewModal';
 import { WorkspaceSettingsView } from './components/WorkspaceSettingsView';
+import { ArchiveView } from './components/ArchiveView';
+import { bulkSummary, splitProjectIds } from './archive.js';
 import { adhocListsFrom, setCurrentAdhocLists, currentAdhocLists, activeDepartmentNames } from './adhocLists.js';
 import { isAdhocCaseProgram, caseChip, caseActivityText, setCase, adhocReview, canSeeAdhocReview } from './adhoc.js';
 import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch, droppedTemplateCount } from './recurring.js';
@@ -7995,12 +7997,14 @@ function PICDetailModal({ metrics, onClose }) {
 // Ops wave 1 B (review 03/12 R1): reads only the project filtered on, or the first
 // ACTIVITY_WINDOW_STEP projects of All projects, more on request; lists already read are kept.
 const ACTIVITY_WINDOW_STEP = 5;
-function ActivityLogModal({ projects, projectIds, initialProjectId = '', onClose }) {
+function ActivityLogModal({ projects, projectIds, initialProjectId = '', onClose, archivedIds = [] }) {
   const [f, setF] = useState({ projectId: initialProjectId || '', person: '', type: '', from: '', to: '', text: '' });
+  // Ops wave 1 G: archived projects only with "Include archived" (or when opened on one).
+  const [withArchived, setWithArchived] = useState(archivedIds.includes(initialProjectId));
   const [limit, setLimit] = useState(200);
   const [shown, setShown] = useState(ACTIVITY_WINDOW_STEP);
   const [lists, setLists] = useState({}); // pid -> entries[] | null (failed)
-  const ids = useMemo(() => (projectIds || []).filter((pid) => projects?.[pid]), [projectIds, projects]);
+  const ids = useMemo(() => (projectIds || []).filter((pid) => projects?.[pid] && (withArchived || !archivedIds.includes(pid))), [projectIds, projects, withArchived, archivedIds]);
   const loadIds = useMemo(() => activityLoadIds(ids, f.projectId, shown), [ids, f.projectId, shown]);
   useEffect(() => {
     let cancelled = false;
@@ -8040,6 +8044,12 @@ function ActivityLogModal({ projects, projectIds, initialProjectId = '', onClose
           <option value="">All projects</option>
           {ids.map((pid) => <option key={pid} value={pid}>{projects[pid].name}</option>)}
         </select>
+        {archivedIds.length > 0 && (
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: TOK.muted }}>
+            <input type="checkbox" checked={withArchived} onChange={(e) => { setWithArchived(e.target.checked); if (!e.target.checked && archivedIds.includes(f.projectId)) setF((cur) => ({ ...cur, projectId: '' })); }} />
+            Include archived
+          </label>
+        )}
         <input value={f.person} onChange={set('person')} placeholder="Person" style={{ ...ctl, width: 120 }} aria-label="Person" />
         <select value={f.type} onChange={set('type')} style={ctl} aria-label="Type">
           <option value="">All types</option>
@@ -13663,8 +13673,17 @@ export default function App() {
   // S13: a closed project may not be loaded; meta.closedIds (from the project list) says it is closed.
   // A loaded project's own state wins (closed or reopened in this session).
   const isClosedId = useCallback((id) => (projects?.[id] ? isClosedProject(projects[id]) : (meta?.closedIds || []).includes(id)), [meta, projects]);
-  const activeIds = useMemo(() => (meta?.projectIds || []).filter((id) => projects?.[id] && !isClosedId(id)), [meta, projects, isClosedId]);
-  const closedIds = useMemo(() => (meta?.projectIds || []).filter((id) => isClosedId(id)), [meta, isClosedId]);
+  // Ops wave 1 G: archived projects leave every tracking list (sidebar groups, Closed included),
+  // Portfolio, Briefing, Meeting, Minutes, All-projects views and Search; My Work keeps the open
+  // items of their people (labelled), Team and the evaluation reports keep them.
+  const split = useMemo(() => splitProjectIds({ projectIds: meta?.projectIds, projects, metaClosedIds: meta?.closedIds || [], metaArchivedIds: meta?.archivedIds || [] }), [meta, projects]);
+  const { activeIds, closedIds, archivedIds } = split;
+  const isArchivedId = useCallback((id) => archivedIds.includes(id), [archivedIds]);
+  const trackedProjects = useMemo(() => Object.fromEntries(Object.entries(activeProjects).filter(([, p]) => !isArchivedProject(p))), [activeProjects]);
+  // My Work: open items of an archived project stay, its name marked.
+  const myWorkProjects = useMemo(() => Object.fromEntries(Object.entries(activeProjects).map(([id, p]) => [id, isArchivedProject(p) ? { ...p, name: `${p.name} · Archived project` } : p])), [activeProjects]);
+  // All-projects lists (Actions, Decisions, RAID, Search, new action): no archived project, except the one open now.
+  const visibleProjects = useMemo(() => Object.fromEntries(Object.entries(projects || {}).filter(([id, p]) => !isArchivedProject(p) || id === currentId)), [projects, currentId]);
 
   // S13: load projects not loaded at start. Only ids still missing are added (a project loaded or
   // edited meanwhile keeps its in-memory copy); projectsRef is updated at once so callers can read it.
@@ -13731,12 +13750,12 @@ export default function App() {
   const openMyRecord = () => ensureAllLoaded({ showLoading: true });
   const myWorkBadge = useMemo(() => {
     if (!author) return 0;
-    const w = computeMyWork(author, activeProjects, isOwner, userPrefs?.lastSeenMyWorkAt, dirIndex, verifiedEmail, authUser?.uid || null);
-    const r = computeMyRaid(author, activeProjects, isOwner, authUser?.uid || null, isMeFor(dirIndex, author, verifiedEmail));
+    const w = computeMyWork(author, myWorkProjects, isOwner, userPrefs?.lastSeenMyWorkAt, dirIndex, verifiedEmail, authUser?.uid || null);
+    const r = computeMyRaid(author, myWorkProjects, isOwner, authUser?.uid || null, isMeFor(dirIndex, author, verifiedEmail));
     const hasVisited = !!userPrefs?.lastSeenMyWorkAt;
     const raidAttention = r.pendingApproval.length + r.escalating.length + r.overdueActions.length + r.needsReview.length;
     return w.needsAttention.length + raidAttention + (hasVisited ? w.unreadMentions.length : 0);
-  }, [activeProjects, author, isOwner, userPrefs, dirIndex, verifiedEmail, authUser]);
+  }, [myWorkProjects, author, isOwner, userPrefs, dirIndex, verifiedEmail, authUser]);
 
   // v30 RAID Phase 2 — Owner-only pending approval count for the RAID tab badge.
   const raidPendingBadge = useMemo(() => {
@@ -13980,7 +13999,7 @@ export default function App() {
           }
           return next;
         });
-        setMeta((prev) => (prev ? { ...prev, projectIds: ids, closedIds: boot.meta.closedIds || [], names: boot.meta.names || prev.names } : prev));
+        setMeta((prev) => (prev ? { ...prev, projectIds: ids, closedIds: boot.meta.closedIds || [], archivedIds: boot.meta.archivedIds || [], names: boot.meta.names || prev.names } : prev));
         // S13: a project shared with me or reopened since the last load is loaded now (not closed ones).
         const closedNow = new Set(boot.meta.closedIds || []);
         const newOpen = ids.filter((pid) => !projectsRef.current[pid] && !closedNow.has(pid));
@@ -15102,6 +15121,63 @@ ${linkPreviewText(previews)}`,
     logActivityForProject(pid, { type: 'project_closed', description: `Closed project "${p.name}"` });
     showToast(`Closed “${p.name}”`);
   };
+  // Ops wave 1 G (spec §3.7): Archive / Unarchive (Owner). Project-doc fields archivedAt / archivedBy
+  // through the normal save; a closed project that is not loaded is loaded first.
+  const archiveIds = async (ids) => {
+    if (!isOwner || impersonatingAs) return { done: [], failed: ids };
+    const need = ids.filter((id) => !projectsRef.current[id]);
+    if (need.length) await ensureLoaded(need, { skipFailed: true });
+    const done = [];
+    const failed = [];
+    for (const id of ids) {
+      const p = projectsRef.current[id];
+      if (!p) { failed.push(meta?.names?.[id] || id); continue; }
+      if (isArchivedProject(p)) continue;
+      updateProject(archivePatch(p, { by: author }));
+      logActivityForProject(id, { type: 'project_archived', description: `Archived project "${p.name}"` });
+      done.push(p.name);
+    }
+    return { done, failed };
+  };
+  const archiveProject = async (pid) => {
+    const p = projectsRef.current[pid];
+    if (!p || !isOwner || impersonatingAs) return false;
+    const ok = await dialogs.confirm({
+      title: `Archive "${p.name}"?`,
+      message: 'It leaves the sidebar, Portfolio, Briefing, Meeting, Minutes, All-projects views and Search. Open items stay in the assignees\' My Work; Team and every report still count it. Unarchive any time from Archive.',
+      okLabel: 'Archive',
+    });
+    if (!ok) return false;
+    const open = openItemsCount(p);
+    if (open.total) {
+      const again = await dialogs.confirm({
+        title: 'It still has open work',
+        message: `"${p.name}" has ${open.tasks} open task${open.tasks === 1 ? '' : 's'} and ${open.actions} open action${open.actions === 1 ? '' : 's'}. Archive anyway?`,
+        okLabel: 'Archive anyway',
+      });
+      if (!again) return false;
+    }
+    const r = await archiveIds([pid]);
+    if (r.done.length) showToast(`Archived “${p.name}”`);
+    return r.done.length > 0;
+  };
+  const unarchiveProject = async (pid) => {
+    if (!isOwner || impersonatingAs) return;
+    if (!projectsRef.current[pid]) await ensureLoaded([pid], { skipFailed: true });
+    const p = projectsRef.current[pid];
+    if (!p) { showToast(`Couldn't load ${meta?.names?.[pid] || 'the project'}. Try again.`); return; }
+    if (!isArchivedProject(p)) return;
+    updateProject(unarchivePatch(p));
+    logActivityForProject(pid, { type: 'project_unarchived', description: `Unarchived project "${p.name}"` });
+    showToast(`Unarchived “${p.name}”`);
+  };
+  const archiveYearRows = async (rows) => {
+    const ok = await dialogs.confirm({ title: 'Archive these projects?', message: bulkSummary(rows), okLabel: `Archive ${rows.length}` });
+    if (!ok) return false;
+    const r = await archiveIds(rows.map((x) => x.id));
+    showToast(r.failed.length ? `Archived ${r.done.length}; not loaded, not archived: ${r.failed.join(', ')}` : `Archived ${r.done.length} project${r.done.length === 1 ? '' : 's'}`);
+    return true;
+  };
   // Work structure part 2 (R-d): templates are the project-doc field `recurring`, whole array per save.
   const saveRecurring = (pid, templates) => {
     const latest = getLatestProject(pid);
@@ -15669,7 +15745,7 @@ ${linkPreviewText(previews)}`,
             <ErrorBoundary>
               {view === 'my-work' && (
                 <MyWorkView
-                  projects={activeProjects}
+                  projects={myWorkProjects}
                   allProjects={projects}
                   onRecordOpen={openMyRecord}
                   loadingClosed={loadingClosed}
@@ -15714,13 +15790,20 @@ ${linkPreviewText(previews)}`,
                   onDecisionUpdate={impersonatingAs ? null : (updatedDecision, projectId) => applyDecisionUpdate(updatedDecision, projectId, 'My Work')}
                   onTaskUpdate={impersonatingAs ? null : (updatedTask, projectId) => applyTaskUpdate(updatedTask, projectId, 'My Work')}
                   onActionUpdate={impersonatingAs ? null : (updatedAction, projectId) => applyActionUpdate(updatedAction, projectId, 'My Work')}
-                  onProjectUpdate={updateProject}
+                  // Ops wave 1 G: My Work shows archived projects with a marked name; never save that name.
+                  onProjectUpdate={(p) => updateProject(p && isArchivedProject(p) && projectsRef.current[p.id] ? { ...p, name: projectsRef.current[p.id].name } : p)}
                   onApproveDeadline={impersonatingAs ? null : myWorkApproveDeadline}
                   onRejectDeadline={impersonatingAs ? null : myWorkRejectDeadline}
                   onMarkSeen={impersonatingAs ? null : markMyWorkSeen}
                   showToast={showToast}
                   dialogs={dialogs}
                 />
+              )}
+              {project && isArchivedProject(project) && !crossView && (
+                <div style={{ padding: '8px 16px', background: TOK.bg, borderBottom: '1px solid ' + TOK.line, fontSize: 12, color: TOK.muted, display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Archive size={13} />Archived project{project.archivedAt ? ` (${fmtDate(project.archivedAt)})` : ''}: hidden from tracking, still in My Work for open items and in every report.</span>
+                  {isOwner && !impersonatingAs && <Btn size="sm" variant="ghost" onClick={() => unarchiveProject(project.id)}>Unarchive</Btn>}
+                </div>
               )}
               {project && isClosedProject(project) && !crossView && (
                 <div style={{ padding: '8px 16px', background: TOK.bg, borderBottom: '1px solid ' + TOK.line, fontSize: 12, color: TOK.muted, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -15734,12 +15817,12 @@ ${linkPreviewText(previews)}`,
               {project && view === 'dashboard' && <DashboardView project={project} activity={activity} onTaskClick={(id) => { setSelectedTaskId(id); }} scopeProgramId={scopePg} scopeWsId={scopeWs} onOpenLog={isOwner && !impersonatingAs ? openActivityLog : null} showActivity={isOwner && !impersonatingAs} />}
               {project && view === 'decisions' && <DecisionsView project={project} onProjectUpdate={updateProject} teamMembers={teamMembers} author={author} dialogs={dialogs} onActivity={logActivity} initialEditId={initialDecisionEditId} isOwner={isOwner && !impersonatingAs} uid={meValue?.uid || null} scopeProgramId={scope} />}
               {project && view === 'actions' && <ActionItemsView project={project} onProjectUpdate={updateProject} teamMembers={teamMembers} author={author} dialogs={dialogs} onActivity={logActivity} showToast={showToast} initialEditId={initialActionEditId} onApplyAction={applyActionUpdate} onNavigateRaid={(projectId, programId) => { setScopeProgramId(programId || null); setView('raid'); }} scopeProgramId={scope} />}
-              {isAllProjectsMode && view === 'decisions' && <AggregationView projects={projects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} initialTab="decisions" />}
-              {isAllProjectsMode && view === 'actions' && <AggregationView projects={projects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} initialTab="actions" />}
-              {view === 'aggregation' && <AggregationView projects={projects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} />}
+              {isAllProjectsMode && view === 'decisions' && <AggregationView projects={visibleProjects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} initialTab="decisions" />}
+              {isAllProjectsMode && view === 'actions' && <AggregationView projects={visibleProjects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} initialTab="actions" />}
+              {view === 'aggregation' && <AggregationView projects={visibleProjects} currentProjectId={currentId} teamMembers={teamMembers} dialogs={dialogs} showToast={showToast} author={author} />}
               {view === 'raid' && (
                 <RaidRegisterView
-                  projects={projects}
+                  projects={visibleProjects}
                   currentProjectId={isAllProjectsMode ? null : currentId}
                   author={effectiveAuthor}
                   isOwner={isOwner && !impersonatingAs}
@@ -15768,7 +15851,7 @@ ${linkPreviewText(previews)}`,
                 </div>
               )}
               {view === 'portfolio' && isOwner && !holdAll && (
-                <PortfolioView projects={activeProjects}
+                <PortfolioView projects={trackedProjects}
                   onProjectClick={(pid) => { switchProject(pid); setView(readPlanView()); }}
                   onOpenItem={impersonatingAs ? null : (it) => {
                     switchProject(it.project.id);
@@ -15785,6 +15868,15 @@ ${linkPreviewText(previews)}`,
               )}
               {view === 'credit-report' && isOwner && !holdAll && (
                 <CreditReportView projects={projects} ensureAllLoaded={ensureAllLoaded} isOwner={isOwner && !impersonatingAs} showToast={showToast} dialogs={dialogs} author={author} authUid={authUser?.uid || null} dirEntries={dirEntries} />
+              )}
+              {view === 'archive' && (tier === 'owner' || tier === 'manager') && !impersonatingAs && (
+                <div style={{ flex: 1, overflow: 'auto' }}>
+                  <ArchiveView archivedIds={archivedIds} otherIds={(meta?.projectIds || []).filter((id) => !isArchivedId(id))}
+                    ctx={{ projects, names: meta?.names || {}, isClosedId }} isOwner={isOwner}
+                    notLoaded={(meta?.projectIds || []).filter((id) => !projects[id])}
+                    onLoad={() => ensureLoaded((meta?.projectIds || []).filter((id) => !projectsRef.current[id]), { skipFailed: true })}
+                    onOpen={(pid) => switchProject(pid)} onUnarchive={unarchiveProject} onArchive={archiveYearRows} />
+                </div>
               )}
               {view === 'workspace-settings' && isOwner && !impersonatingAs && (
                 <div style={{ flex: 1, overflow: 'auto' }}>
@@ -15853,7 +15945,7 @@ ${linkPreviewText(previews)}`,
 
         {actionCreate && (
           <ActionCreateModal
-            projects={projects}
+            projects={visibleProjects}
             defaultProjectId={actionCreate.projectId}
             defaultRelatedTaskId={actionCreate.relatedTaskId}
             author={author}
@@ -15880,7 +15972,7 @@ ${linkPreviewText(previews)}`,
           <Modal title="Activity log" onClose={() => setActivityLogFor(null)} width={900}><div style={{ fontSize: 12.5, color: TOK.muted, padding: 12 }}>Loading closed projects…</div></Modal>
         )}
         {activityLogFor !== null && isOwner && !impersonatingAs && !loadingClosed && (
-          <ActivityLogModal projects={projects} projectIds={meta?.projectIds || []} initialProjectId={activityLogFor} onClose={() => setActivityLogFor(null)} />
+          <ActivityLogModal projects={projects} projectIds={meta?.projectIds || []} archivedIds={archivedIds} initialProjectId={activityLogFor} onClose={() => setActivityLogFor(null)} />
         )}
         {showGlossary && <Modal title="Glossary" onClose={() => setShowGlossary(false)} width={560}><GlossaryList muted={TOK.muted} /></Modal>}
         {projectMenu && (
@@ -15958,6 +16050,7 @@ ${linkPreviewText(previews)}`,
             open={showSearch}
             onClose={() => setShowSearch(false)}
             myProjects={Object.values(projects)}
+            archivedIds={archivedIds.filter((id) => id !== currentId)}
             onSelect={async (pid, taskId) => {
               if (pid !== currentId) await switchProject(pid);
               if (taskId) setSelectedTaskId(taskId);
@@ -16027,6 +16120,8 @@ ${linkPreviewText(previews)}`,
             onChangeVisibility={isOwner && !impersonatingAs && project.__v2 ? (to) => changeVisibility(project.id, to) : null}
             onCloseProject={isOwner && !impersonatingAs ? () => { setShowProjectSettings(false); closeProject(project.id); } : null}
             onReopenProject={isOwner && !impersonatingAs ? () => { setShowProjectSettings(false); reopenProject(project.id); } : null}
+            onArchiveProject={isOwner && !impersonatingAs ? async () => { if (await archiveProject(project.id)) setShowProjectSettings(false); } : null}
+            onUnarchiveProject={isOwner && !impersonatingAs ? () => { setShowProjectSettings(false); unarchiveProject(project.id); } : null}
             dialogs={dialogs}
             isOwner={isOwner}
             author={author}
@@ -16034,7 +16129,7 @@ ${linkPreviewText(previews)}`,
         )}
         {showMeetingExport && (
           <MeetingExportDialog
-            projects={activeProjects}
+            projects={trackedProjects}
             defaults={minutesDefaults({ project: currentId && currentId !== '__all__' ? projects[currentId] || null : null, scope: scopeProgramId, allIds: activeIds, nameOf: meValue.nameOf })}
             onClose={() => setShowMeetingExport(false)}
             dialogs={dialogs}
@@ -16045,7 +16140,7 @@ ${linkPreviewText(previews)}`,
         )}
         {meetingMode && (
           <MeetingMode
-            projects={activeProjects}
+            projects={trackedProjects}
             currentProjectId={currentId && currentId !== '__all__' ? currentId : null}
             scope={scopeProgramId}
             onExit={() => setMeetingMode(false)}
@@ -16130,7 +16225,7 @@ ${linkPreviewText(previews)}`,
 
         {showBriefingDialog && (
           <BriefingDialog
-            projects={activeProjects}
+            projects={trackedProjects}
             initialProjectId={currentId && currentId !== '__all__' ? currentId : null}
             initialScope={scopeProgramId}
             me={impersonatingAs ? null : { uid: meValue.uid, isMe: meValue.isMe }}
@@ -16324,7 +16419,7 @@ function RolesModal({ project, roles, me, people = [], focus = null, onChangeRol
   );
 }
 
-function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author, visibility = null, onChangeVisibility = null }) {
+function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author, visibility = null, onChangeVisibility = null, onArchiveProject = null, onUnarchiveProject = null }) {
   const [vis, setVis] = useState(visibility);
   const [visBusy, setVisBusy] = useState(false);
   const settingsReadOnly = !isOwner && !!project.__v2;
@@ -17380,6 +17475,22 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
                 try { const r = await onChangeVisibility(vis === 'department' ? 'restricted' : 'department'); if (r) setVis(r); } finally { setVisBusy(false); }
               }}>{vis === 'department' ? 'Make restricted…' : 'Make department-visible…'}</Btn>
             )}
+          </div>
+        </div>
+      )}
+
+      {(onArchiveProject || onUnarchiveProject) && (
+        <div style={{ marginTop: 20, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.surface }}>
+          <FieldLabel>Archive</FieldLabel>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: TOK.muted, flex: 1, minWidth: 200 }}>
+              {isArchivedProject(project)
+                ? `Archived${project.archivedAt ? ` on ${fmtDate(project.archivedAt)}` : ''}${project.archivedBy ? ` by ${project.archivedBy}` : ''}. Hidden from tracking; still in My Work for open items and in every report.`
+                : 'Hide the project from the sidebar, Portfolio, Briefing, Meeting, Minutes and All-projects views. Open items stay in My Work; reports still count it.'}
+            </span>
+            {isArchivedProject(project)
+              ? onUnarchiveProject && <Btn size="sm" onClick={onUnarchiveProject}>Unarchive</Btn>
+              : onArchiveProject && <Btn size="sm" onClick={onArchiveProject}>Archive…</Btn>}
           </div>
         </div>
       )}

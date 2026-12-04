@@ -45,10 +45,13 @@ interface Props {
   onClose: () => void;
   myProjects: Project[]; // metadata + content already loaded for current
   onSelect: (projectId: string, taskId?: string) => void;
+  /** Ops wave 1 G: archived project ids, searched only with "Include archived". */
+  archivedIds?: string[];
 }
 
-export function SearchModal({ open, onClose, myProjects, onSelect }: Props) {
+export function SearchModal({ open, onClose, myProjects, onSelect, archivedIds = [] }: Props) {
   const [q, setQ] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [loaded, setLoaded] = useState<Project[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -103,6 +106,7 @@ export function SearchModal({ open, onClose, myProjects, onSelect }: Props) {
     const out: SearchHit[] = [];
 
     for (const p of loaded) {
+      if (!includeArchived && archivedIds.includes(p.id)) continue;
       // project name match
       const projName = (p.name || '').toLowerCase();
       if (projName.includes(term)) {
@@ -167,7 +171,7 @@ export function SearchModal({ open, onClose, myProjects, onSelect }: Props) {
 
     out.sort((a, b) => b.score - a.score);
     return out.slice(0, MAX_RESULTS);
-  }, [q, loaded]);
+  }, [q, loaded, includeArchived, archivedIds]);
 
   // Keep activeIdx in range when hits shrink
   useEffect(() => {
@@ -251,6 +255,12 @@ export function SearchModal({ open, onClose, myProjects, onSelect }: Props) {
               background: 'transparent',
             }}
           />
+          {archivedIds.length > 0 && (
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: TOK.muted, whiteSpace: 'nowrap' }}>
+              <input type="checkbox" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} />
+              Include archived
+            </label>
+          )}
           <kbd
             style={{
               fontSize: 10,

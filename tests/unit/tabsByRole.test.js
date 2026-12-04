@@ -27,10 +27,10 @@ describe('uiTier', () => {
 describe('tabsFor', () => {
   const ids = (tier) => tabsFor(tier).map((t) => t.id);
   it('owner', () => {
-    expect(ids('owner')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'portfolio', 'dashboard', 'team-overview', 'key-results', 'briefing', 'credit-report', 'activity', 'workspace-settings']);
+    expect(ids('owner')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'portfolio', 'dashboard', 'team-overview', 'key-results', 'briefing', 'credit-report', 'activity', 'archive', 'workspace-settings']);
   });
   it('manager', () => {
-    expect(ids('manager')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'dashboard', 'briefing', 'key-results']);
+    expect(ids('manager')).toEqual(['plan', 'my-work', 'actions', 'decisions', 'raid', 'dashboard', 'briefing', 'key-results', 'archive']);
   });
   it('member', () => {
     expect(ids('member')).toEqual(['my-work', 'plan', 'actions', 'decisions', 'raid', 'dashboard', 'key-results']);

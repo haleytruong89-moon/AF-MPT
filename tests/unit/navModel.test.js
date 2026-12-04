@@ -40,13 +40,13 @@ describe('nav model', () => {
     const base = { projects, activeIds: ['a'], closedIds: ['b'], now: NOW, impersonating: false };
     const owner = navModel({ ...base, tier: 'owner' });
     expect(owner.mine.map((i) => i.id)).toEqual(['my-work', 'briefing']);
-    expect(owner.management.map((i) => i.id)).toEqual(['portfolio', 'team-overview', 'key-results', 'credit-report', 'activity', 'workspace-settings']);
-    expect(owner.management.map((i) => i.label)).toEqual(['Portfolio', 'Team', 'Key Results', 'Credits', 'Coaching', 'Settings']);
+    expect(owner.management.map((i) => i.id)).toEqual(['portfolio', 'team-overview', 'key-results', 'credit-report', 'activity', 'archive', 'workspace-settings']);
+    expect(owner.management.map((i) => i.label)).toEqual(['Portfolio', 'Team', 'Key Results', 'Credits', 'Coaching', 'Archive', 'Settings']);
     expect(owner.projectTabs.map((i) => i.id)).toEqual(PROJECT_TAB_IDS);
     expect(owner.change).toEqual([{ id: 'a', name: 'A', pct: 0, dot: { tone: 'green', title: 'On track' } }]);
     expect(owner.closed).toEqual([{ id: 'b', name: 'B' }]);
     const manager = navModel({ ...base, tier: 'manager' });
-    expect(manager.management).toEqual([{ id: 'key-results', label: 'Key Results' }]);
+    expect(manager.management).toEqual([{ id: 'key-results', label: 'Key Results' }, { id: 'archive', label: 'Archive' }]);
     expect(manager.projectTabs.map((i) => i.id)).toEqual(PROJECT_TAB_IDS);
     const member = navModel({ ...base, tier: 'member' });
     expect(member.mine.map((i) => i.id)).toEqual(['my-work', 'briefing']);

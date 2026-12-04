@@ -26,6 +26,29 @@ export function reopenPatch(project) {
   return { ...project, lifecycle: 'active', closedAt: null, closedBy: null };
 }
 
+// Ops wave 1 G (spec 2026-12-03 §3.7): Archive hides a project from tracking (sidebar,
+// Portfolio, Briefing, Meeting, Minutes, All-projects views, Search) while it stays in My Work
+// (open items of its people), workload and every evaluation report. Independent of Closed.
+export const isArchivedProject = (p) => !!p?.archivedAt;
+export function archivePatch(project, { by, now = new Date().toISOString() }) {
+  return { ...project, archivedAt: now, archivedBy: by || null };
+}
+export function unarchivePatch(project) {
+  return { ...project, archivedAt: null, archivedBy: null };
+}
+const CLOSED_ACTION = new Set(['Done', 'Cancelled', 'Dropped']);
+/** Open work left in a project: { tasks, actions, total }. */
+export function openItemsCount(project) {
+  const tasks = openTasksOf(project).length;
+  const actions = arr(project?.actionItems).filter((a) => !CLOSED_ACTION.has(a?.status || 'Pending')).length;
+  return { tasks, actions, total: tasks + actions };
+}
+/** Year a project belongs to in the Archive page: Operation year, else credit year, else created year. */
+export function projectYear(p) {
+  const y = Number(p?.year) || Number(p?.creditYear) || Number(String(p?.createdAt || '').slice(0, 4));
+  return Number.isInteger(y) && y > 1999 ? y : null;
+}
+
 /** Next year's name: the last 4-digit year + 1, else "<name> (copy)". */
 export function nextYearName(name) {
   const s = String(name || '').trim();

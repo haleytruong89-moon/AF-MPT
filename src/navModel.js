@@ -6,7 +6,7 @@ import { statusOf, isOverdueTask } from './taskStatus.js';
 import { groupProjects } from './workStructure.js';
 
 export const PROJECT_TAB_IDS = ['plan', 'actions', 'decisions', 'raid', 'dashboard'];
-const MANAGEMENT_IDS = ['portfolio', 'team-overview', 'key-results', 'credit-report', 'activity', 'workspace-settings'];
+const MANAGEMENT_IDS = ['portfolio', 'team-overview', 'key-results', 'credit-report', 'activity', 'archive', 'workspace-settings'];
 const arr = (v) => (Array.isArray(v) ? v : []);
 const tasksOf = (project) => arr(project?.programs).flatMap((p) => arr(p.workstreams).flatMap((w) => arr(w.tasks)));
 
@@ -67,7 +67,7 @@ export function navModel({ tier, impersonating = false, projects = {}, activeIds
   };
 }
 
-const TITLES = { 'my-work': 'My Work', portfolio: 'Portfolio', 'team-overview': 'Team', 'key-results': 'Key Results', 'credit-report': 'Credits', activity: 'Coaching', 'workspace-settings': 'Settings' };
+const TITLES = { 'my-work': 'My Work', portfolio: 'Portfolio', 'team-overview': 'Team', 'key-results': 'Key Results', 'credit-report': 'Credits', activity: 'Coaching', archive: 'Archive', 'workspace-settings': 'Settings' };
 /** Title of a page that has no project header ('' for project views). */
 export function pageTitle(view) {
   return TITLES[view] || '';
