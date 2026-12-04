@@ -33,11 +33,81 @@ export const FUNCTION_GROUPS = {
   F: 'Data, people & strategy',
 };
 
+// Ops wave 1 E2: the Owner edits the function list in Settings (rename, hide, add in a group).
+// Stored in workspaces/main.config.functions = { items: [{ key, label, group, active }], updatedAt,
+// updatedBy }. ADHOC is fixed (not stored, always last). Keys never change; hidden functions keep
+// their label on old programs, cases and Key Results. A missing or invalid list falls back to FUNCTIONS.
+export const ADHOC_FUNCTION = Object.freeze({ key: 'ADHOC', label: 'Add-hoc', group: null, active: true });
+export const FUNCTION_LABEL_MAX = 60;
+export const FUNCTION_MAX = 60;
+const FN_KEY = /^P-\d{2,3}$/;
+const DEFAULT_FUNCTION_ITEMS = FUNCTIONS.filter((f) => f.key !== 'ADHOC').map((f) => ({ ...f, active: true }));
+
+/** Editable functions (no ADHOC) from workspace `config`. */
+export function functionItemsFrom(config) {
+  const raw = config?.functions?.items;
+  if (!Array.isArray(raw)) return DEFAULT_FUNCTION_ITEMS;
+  const seen = new Set();
+  const out = [];
+  for (const x of raw) {
+    if (!x || !FN_KEY.test(x.key) || seen.has(x.key) || !FUNCTION_GROUPS[x.group] || typeof x.label !== 'string' || !x.label.trim()) continue;
+    seen.add(x.key);
+    out.push({ key: x.key, label: x.label.trim(), group: x.group, active: x.active !== false });
+  }
+  return out.some((x) => x.active) ? out : DEFAULT_FUNCTION_ITEMS;
+}
+
+/** null when the editable list can be saved. */
+export function functionListError(items) {
+  if (!Array.isArray(items) || !items.some((x) => x.active)) return 'Keep at least one function shown';
+  if (items.length > FUNCTION_MAX) return `At most ${FUNCTION_MAX} functions`;
+  const names = new Set();
+  for (const x of items) {
+    const t = String(x.label || '').trim();
+    if (!t) return `${x.key} needs a name`;
+    if (t.length > FUNCTION_LABEL_MAX) return `Name of ${x.key} is longer than ${FUNCTION_LABEL_MAX} characters`;
+    if (!FUNCTION_GROUPS[x.group]) return `${x.key} needs a group`;
+    if (names.has(t.toLowerCase())) return `"${t}" is listed twice`;
+    names.add(t.toLowerCase());
+  }
+  return null;
+}
+
+/** Add a function to a group; its key is the next free P-NN and never changes. */
+export function addFunction(items, label, group) {
+  const t = String(label || '').trim();
+  if (!t) return { error: 'Enter a name' };
+  if (!FUNCTION_GROUPS[group]) return { error: 'Choose a group' };
+  if (items.length >= FUNCTION_MAX) return { error: `At most ${FUNCTION_MAX} functions` };
+  if (items.some((x) => x.label.trim().toLowerCase() === t.toLowerCase())) return { error: `"${t}" is already in the list` };
+  const n = Math.max(0, ...items.map((x) => Number(x.key.slice(2)))) + 1;
+  return { items: [...items, { key: `P-${String(n).padStart(2, '0')}`, label: t, group, active: true }] };
+}
+
+let currentItems = DEFAULT_FUNCTION_ITEMS;
+/** Set by the app whenever the workspace doc is read or the Owner saves the list. */
+export function setCurrentFunctionItems(items) { currentItems = items || DEFAULT_FUNCTION_ITEMS; }
+/** Every function, hidden ones included, ADHOC last. */
+export function currentFunctions() { return [...currentItems, ADHOC_FUNCTION]; }
+
+/** Picker groups: shown functions, plus `keep` keys (current values) even when hidden. */
+export function functionChoices(keep = []) {
+  const keepSet = new Set(keep.filter(Boolean));
+  const show = (f) => f.active || keepSet.has(f.key);
+  const groups = Object.entries(FUNCTION_GROUPS)
+    .map(([g, label]) => ({ group: g, label, items: currentItems.filter((f) => f.group === g && show(f)) }))
+    .filter((g) => g.items.length);
+  return { groups, other: [ADHOC_FUNCTION] };
+}
+
 export function functionLabel(key) {
-  const f = FUNCTIONS.find((x) => x.key === key);
+  const f = currentFunctions().find((x) => x.key === key);
   if (!f) return key;
   return f.key === 'ADHOC' ? f.label : `${f.key} ${f.label}`;
 }
+
+/** Text of a picker option: the label, marked when the function is hidden. */
+export const functionOptionLabel = (f) => (f.active ? functionLabel(f.key) : `${functionLabel(f.key)} (hidden)`);
 
 export const projectKind = (p) => (p?.kind === 'operation' ? 'operation' : 'change');
 export const creditEnabled = (p) => projectKind(p) !== 'operation';

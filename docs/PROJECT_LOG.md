@@ -67,6 +67,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 04/12/2026: #111 (E1b, stretched trong Settings) merged. PR E2 mở (`feat/ops-e2-lists`): Settings → **Lists** (phòng ban dùng chung, loại yêu cầu / nguồn / nguyên nhân Add-hoc) và **Operation functions** (đổi tên, ẩn, thêm theo nhóm; mã P-NN cố định; Add-hoc cố định); menu "Add-hoc lists…" mở Settings; mặc định contributor = phòng ban đang hiện; People directory chọn phòng ban (giá trị gõ tay cũ giữ nguyên). Không đổi rules / dữ liệu. Tiếp: F (visibility), G (Archive).
 - 04/12/2026: #110 (E1, Settings) merged. HOD: ngưỡng "stretched" (≥ 3 task mở) không giữ trong code → PR E1b đưa vào Settings → Workload (kiểm stretched < overloaded). Không đổi rules.
 - 03/12/2026: #109 (PR D, Backup format 2) merged. PR E tách 2: **E1** mở (`feat/ops-e-settings`): trang Settings (Owner) — ngày lễ, công suất mặc định, ngưỡng quá tải, nhắc việc; một hàm ngày làm việc dùng chung (trừ ngày lễ); lưu `config.<section>`. Không đổi rules. Hạn rơi vào ngày lễ → ngày làm việc kế tiếp (như cuối tuần hiện nay). E2 (Lists) tiếp theo.
 - 03/12/2026: #108 (PR C, Link now + đổi tên giữ alias) merged. PR D mở (`feat/ops-d-backup`): Backup JSON format 2 — đủ activity (đọc theo trang, không còn giới hạn 500), danh bạ, workspace doc, quyền truy cập project, Key Results + chia credit, snapshot năm credit; báo số lượt đọc trước khi chạy; không có webhook. Runbook `docs/runbooks/backup-format-2.md`. Không đổi rules / dữ liệu.

@@ -3,7 +3,7 @@ import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { asUser, seedDoc, resetData, cleanup } from './helpers.js';
 
-// HOD 02/12: Owner edits the Add-hoc lists at workspaces/main.config.adhocLists (data.ts saveAdhocLists).
+// HOD 02/12: Owner edits the Add-hoc lists at workspaces/main.config.adhocLists (data.ts saveConfigSection, Settings → Lists).
 // No rules change: `config` is already Owner-only (W2-R4-3). This pins the exact field-path write.
 const OWNER = { uid: 'u_owner', email: 'hattt4@smartosc.com' };
 const MEMBER = { uid: 'u_member', email: 'member@smartosc.com' };

@@ -1,5 +1,7 @@
-// Add-hoc lists editable by the Owner (HOD 02/12): requesting departments and request types.
-// Stored in workspaces/main.config.adhocLists = { departments, requestTypes, updatedAt, updatedBy };
+// Lists editable by the Owner (HOD 02/12; ops wave 1 E2): departments (one list for the whole
+// workspace: Add-hoc requesting department, contributor defaults, People directory), Add-hoc request
+// types, request sources and root causes. Stored in workspaces/main.config.adhocLists =
+// { departments, requestTypes, sources, causes, updatedAt, updatedBy };
 // each item { code, label, active }. A case keeps only the code: rename = new label everywhere;
 // "remove" = hide (active false), so old cases and Add-hoc review keep their label. Pure, except the
 // module's current lists, which the app sets from the workspace doc (setCurrentAdhocLists).
@@ -21,7 +23,14 @@ export const DEFAULT_ADHOC_LISTS = Object.freeze({
     item('policy_advice', 'Policy / procedure advice'),
     item('other', 'Other'),
   ],
+  sources: [item('department', 'Department'), item('bod', 'BOD'), item('external', 'External party'), item('internal', 'Internal (AF)')],
+  causes: [
+    item('unforeseen', 'Unforeseen'), item('process_gap', 'Process gap'), item('planning_gap', 'Planning gap'),
+    item('regulatory_change', 'Regulatory change'), item('other', 'Other'),
+  ],
 });
+
+export const LIST_KEYS = ['departments', 'requestTypes', 'sources', 'causes'];
 
 export const LIST_MAX_ITEMS = 60;
 export const LABEL_MAX = 60;
@@ -41,12 +50,30 @@ const clean = (raw) => {
 /** The lists from workspace `config`; a missing or empty list falls back to the default. */
 export function adhocListsFrom(config) {
   const s = config && config.adhocLists;
-  const departments = clean(s && s.departments);
-  const requestTypes = clean(s && s.requestTypes);
-  return {
-    departments: departments.length ? departments : DEFAULT_ADHOC_LISTS.departments,
-    requestTypes: requestTypes.length ? requestTypes : DEFAULT_ADHOC_LISTS.requestTypes,
-  };
+  const out = {};
+  for (const key of LIST_KEYS) {
+    const list = clean(s && s[key]);
+    out[key] = list.length ? list : DEFAULT_ADHOC_LISTS[key];
+  }
+  return out;
+}
+
+/** Names of the shown departments (contributor defaults, People directory picker). */
+export function activeDepartmentNames(lists = currentAdhocLists()) {
+  return lists.departments.filter((x) => x.active).map((x) => x.label);
+}
+
+/**
+ * People directory department picker: shown departments; a stored value that is not one of them
+ * (free text from before, or a hidden department) stays as its own choice, marked.
+ * -> [{ value, label }]
+ */
+export function departmentChoices(current, lists = currentAdhocLists()) {
+  const names = activeDepartmentNames(lists);
+  const cur = String(current || '').trim();
+  const out = names.map((n) => ({ value: n, label: n }));
+  if (cur && !names.includes(cur)) out.push({ value: cur, label: `${cur} (not in list)` });
+  return out;
 }
 
 const norm = (s) => String(s || '').trim().toLowerCase();
@@ -107,5 +134,6 @@ export function optionsFor(list, current) {
 
 let current = DEFAULT_ADHOC_LISTS;
 /** Set by the app whenever the workspace doc is read or the Owner saves the lists. */
-export function setCurrentAdhocLists(lists) { current = lists || DEFAULT_ADHOC_LISTS; }
+// A list left out keeps its default.
+export function setCurrentAdhocLists(lists) { current = { ...DEFAULT_ADHOC_LISTS, ...(lists || {}) }; }
 export function currentAdhocLists() { return current; }
