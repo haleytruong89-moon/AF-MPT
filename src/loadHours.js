@@ -2,14 +2,17 @@
 // An open task's estHours is spread evenly over the working days (Mon-Fri) between start and end;
 // no start -> all on the end month; weekend-only range -> all on the end month; no end -> not
 // counted ("no dates"). Dates are 'YYYY-MM-DD' computed with Date.UTC only (as in recurring.js).
-// No public holidays (Tet etc.) are taken out: working days are Mon-Fri only. Default 150 h (HOD 02/12):
+// Working days = Mon-Fri minus the Settings holidays (workdays.js). Default 150 h (HOD 02/12, Settings → Capacity):
 // 22 days x 8 h = 176 h, minus training, learning and communication; per-person override in People directory.
 // Controller ruling (review PR I): in personHours, an open task whose end is before the month asked
 // for is overdue and still to do, so all its hours count in that month (hoursByMonth is unchanged).
 
 import { currentMonthVN } from './vnDate.js';
+import { holidaySet, isWorkdayIso } from './workdays.js';
+import { currentConfig } from './workspaceConfig.js';
 
-export const DEFAULT_CAPACITY_HOURS = 150;
+export const DEFAULT_CAPACITY_HOURS = 150; // code default; the Owner may change it in Settings
+export const defaultCapacityHours = () => currentConfig().capacity.defaultHours;
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const OPEN = new Set(['Planned', 'InProgress']);
@@ -23,16 +26,17 @@ const toMs = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UT
 const fromMs = (ms) => { const t = new Date(ms); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
 const round2 = (n) => Math.round(n * 100) / 100;
 
-/** Working days (Mon-Fri) from startIso to endIso inclusive; [] when reversed or invalid. */
+/** Working days from startIso to endIso inclusive; [] when reversed or invalid. */
 export function workingDaysBetween(startIso, endIso) {
   const s = isoOf(startIso);
   const e = isoOf(endIso);
   if (!s || !e) return [];
   const out = [];
+  const holidays = holidaySet();
   const last = toMs(e);
   for (let ms = toMs(s); ms <= last; ms += DAY) {
-    const d = new Date(ms).getUTCDay();
-    if (d !== 0 && d !== 6) out.push(fromMs(ms));
+    const iso = fromMs(ms);
+    if (isWorkdayIso(iso, holidays)) out.push(iso);
   }
   return out;
 }
@@ -91,13 +95,14 @@ export function personHours(projects, { keyOf = (raw) => raw, month } = {}) {
   return out;
 }
 
-/** > 100 % of capacity overloaded, >= 80 % stretched, else balanced; no hours -> fallback. */
+/** Above the red % of capacity overloaded, from the amber % stretched (Settings → Workload; 100 / 80), else balanced; no hours -> fallback. */
 export function loadLevel({ hours, capacity, fallback = 'balanced' } = {}) {
   const h = Number(hours) || 0;
   if (h <= 0) return fallback || 'balanced';
-  const cap = Number(capacity) > 0 ? Number(capacity) : DEFAULT_CAPACITY_HOURS;
-  if (h > cap) return 'overloaded';
-  if (h >= 0.8 * cap) return 'stretched';
+  const cap = Number(capacity) > 0 ? Number(capacity) : defaultCapacityHours();
+  const w = currentConfig().workload;
+  if (h > (w.hoursRedPct / 100) * cap) return 'overloaded';
+  if (h >= (w.hoursAmberPct / 100) * cap) return 'stretched';
   return 'balanced';
 }
 
@@ -108,9 +113,10 @@ export function worseLevel(a, b) {
   return (LEVEL_RANK[b] || 0) > (LEVEL_RANK[a] || 0) ? b : (LEVEL_RANK[a] != null ? a : 'balanced');
 }
 
-/** Count-based level (W3-D2): >= 6 open or >= 2 overdue overloaded, >= 3 open stretched. */
+/** Count-based level (W3-D2): >= N open or >= M overdue overloaded (Settings → Workload; 6 / 2), >= 3 open stretched. */
 export function countLevel({ openTasks = 0, overdueTasks = 0 } = {}) {
-  if (openTasks >= 6 || overdueTasks >= 2) return 'overloaded';
+  const w = currentConfig().workload;
+  if (openTasks >= w.overloadOpen || overdueTasks >= w.overloadOverdue) return 'overloaded';
   if (openTasks >= 3) return 'stretched';
   return 'balanced';
 }
@@ -131,14 +137,14 @@ export function parseCapacityInput(text) {
   const s = String(text ?? '').trim();
   if (!s) return { value: null, error: null };
   const n = Number(s);
-  if (!Number.isInteger(n) || n < 1 || n > 300) return { value: null, error: 'Capacity must be a whole number of hours between 1 and 300 (empty = 140).' };
+  if (!Number.isInteger(n) || n < 1 || n > 300) return { value: null, error: 'Capacity must be a whole number of hours between 1 and 300 (empty = workspace default).' };
   return { value: n, error: null };
 }
 
 /** Capacity for a person key (directory id = email) from buildDirectoryIndex; default when unset. */
 export function capacityFor(index, key) {
   const p = index && Array.isArray(index.people) ? index.people.find((x) => x.id === key) : null;
-  return normCapacity(p && p.capacityHours) ?? DEFAULT_CAPACITY_HOURS;
+  return normCapacity(p && p.capacityHours) ?? defaultCapacityHours();
 }
 
 /** '34 / 150 h this month' */

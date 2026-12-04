@@ -495,6 +495,7 @@ Spec §3.5. Branch `feat/ops-e-settings`.
 - `src/components/WorkspaceSettingsView.jsx` (Management, Owner): sections Calendar, Capacity, Workload, Reminders, Lists, Usage (from PR B); "Add-hoc lists…" opens Lists.
 - `src/data.ts saveConfigSection(section, value, ownerEmail)` (`updateDoc` on `config.<section>`).
 - Tests: `configFrom` fallbacks, workdays with holidays (Tet 2027), each threshold consumer with a custom config.
+- As built — split in two PRs. **E1**: `src/workspaceConfig.js` (`DEFAULT_CONFIG`, `FIELD_RANGES`, `configFrom`, `sectionError`, `fieldError`, `setCurrentConfig` / `currentConfig`), `src/workdays.js` (`holidaySet`, `isWorkdayIso`, `localIso`) used by `approvalsInbox.workingDaysSince`, `loadHours.workingDaysBetween`, `recurring.addWorkingDays` / `dueDate`; getters `escalationDays()`, `staleDays()`, `defaultCapacityHours()`, App `raidReviewDays()`; `countLevel` / `loadLevel` read Workload; `data.ts saveConfigSection`; page `WorkspaceSettingsView.jsx` (sidebar Settings, Owner tier). Ruling: a due date on a holiday moves to the **next** working day, as weekends do in the code today (spec text said "previous" but also "as weekends today"; the code moves weekends forward). Workload "stretched at 3 open tasks" stays in code (not in the spec table). **E2**: Lists section (Add-hoc sources / causes, functions, departments) + "Add-hoc lists…" opens it + department picker.
 
 ## PR F — visibility + roll-forward access (outline)
 

@@ -41,10 +41,11 @@ const T = {
   credits: { id: 'credit-report', label: 'Credits' },
   activity: { id: 'activity', label: 'Coaching' }, // W3-D2: id kept so saved overrides still work
   keyResults: { id: 'key-results', label: 'Key Results' }, // Work structure part 3 (R-l): every tier; read-only below Owner
+  settings: { id: 'workspace-settings', label: 'Settings' }, // Ops wave 1 E: Owner only
 };
 
 const LAYOUT = {
-  owner: [[T.plan, T.myWork], [T.actions, T.decisions, T.raid], [T.portfolio, T.dashboard, T.team, T.keyResults], [T.briefing, T.credits, T.activity]],
+  owner: [[T.plan, T.myWork], [T.actions, T.decisions, T.raid], [T.portfolio, T.dashboard, T.team, T.keyResults], [T.briefing, T.credits, T.activity, T.settings]],
   manager: [[T.plan, T.myWork], [T.actions, T.decisions, T.raid], [T.dashboard], [T.briefing], [T.keyResults]],
   member: [[T.myWork, T.plan], [T.actions, T.decisions, T.raid], [T.dashboard], [T.keyResults]],
 };

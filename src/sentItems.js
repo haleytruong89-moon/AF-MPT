@@ -1,8 +1,10 @@
+import { currentConfig } from './workspaceConfig.js';
 // Audit 25/11 wave 4b (spec docs/superpowers/specs/2026-11-25-ux-audit-waves-design.md):
 // MB-9 approved close requests stay in "Sent for approval" for 7 days; MB-6 deadline change
 // requests I sent (pending, last resolution, rejection in Needs attention for 14 days). Pure.
-export const APPROVED_SENT_DAYS = 7;
-export const REJECTED_DEADLINE_DAYS = 14;
+// Settings → Reminders (defaults 7 / 14).
+const approvedSentDays = () => currentConfig().reminders.sentKeepDays;
+const rejectedDeadlineDays = () => currentConfig().reminders.rejectedKeepDays;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const arr = (v) => (Array.isArray(v) ? v : []);
 const within = (iso, now, days) => {
@@ -30,7 +32,7 @@ export function recentlyApprovedSent(projects, uid, now = new Date()) {
     if (t.status !== 'Completed' && t.status !== 'Dropped') return;
     const h = arr(t.closeRequestHistory)[0];
     if (!h || h.status !== 'Approved' || h.requestedByUid !== uid) return;
-    if (!within(h.decidedAt, now, APPROVED_SENT_DAYS)) return;
+    if (!within(h.decidedAt, now, approvedSentDays())) return;
     out.push({ ...it, entry: h });
   });
   return out.sort((a, b) => Date.parse(b.entry.decidedAt) - Date.parse(a.entry.decidedAt));
@@ -77,6 +79,6 @@ export function rejectedDeadlineItem(task, { uid = null, isMe = null, now = new 
   if (task.status !== 'Planned' && task.status !== 'InProgress' && task.status !== undefined) return null;
   const last = arr(task.deadlineRequestHistory).slice(-1)[0];
   if (!last || last.status !== 'rejected' || !isMine(last, { uid, isMe })) return null;
-  if (!within(last.resolvedAt, now, REJECTED_DEADLINE_DAYS)) return null;
+  if (!within(last.resolvedAt, now, rejectedDeadlineDays())) return null;
   return { resolvedBy: last.resolvedBy || 'the Owner', resolvedAt: last.resolvedAt, note: last.resolverNote || '', newDate: last.newDate || null };
 }

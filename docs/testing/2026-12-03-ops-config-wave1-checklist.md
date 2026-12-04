@@ -22,3 +22,10 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | D3 | D | Search the file for "webhook" | No match |
 | D4 | D | Activity of CRP in the file vs Activity log in the app | File has all events (older than the newest 500 too) |
 | D5 | D | Restore JSON with the new file (v2 project) | Same message as before: restore by script `p2:restore` |
+| E1 | E1 | Owner: sidebar MANAGEMENT → Settings. PM / member: sidebar | Owner sees Settings (Calendar, Capacity, Workload, Reminders, Usage); others do not |
+| E2 | E1 | Calendar: add the 2027 Tet days (e.g. 05/02–11/02/2027) → Save calendar | Toast "Settings saved"; reload → still listed under 2027 |
+| E3 | E1 | Operation project: Create tasks for Q1 2027 with a template due "5th of the month after" | February item due on the first working day after Tet, not on a holiday |
+| E4 | E1 | Capacity: 150 → 140, Save; Team overview | Hours badges use 140 for people without their own capacity; People directory shows "140 (default)" |
+| E5 | E1 | Workload: overloaded at 8 open tasks, Save; Team + Portfolio | A person with 6–7 open tasks no longer red (same on both pages) |
+| E6 | E1 | Reminders: escalate after 5 working days, Save; a close request waiting 4 working days | Not escalated; "Reset to default" puts 3 back |
+| E7 | E1 | Type 0 or 2.5 in a number, or amber ≥ red | Save disabled, message "Enter a whole number from … to …" / "amber … below the red" |
