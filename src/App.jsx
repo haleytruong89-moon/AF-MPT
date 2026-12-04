@@ -66,9 +66,10 @@ import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, 
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
 import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, functionChoices, functionOptionLabel, functionLabel, functionItemsFrom, setCurrentFunctionItems, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
-import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
+import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, addMembersV2, visibilityStateNow, setVisibilityV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
 import { buildBackup, backupReadEstimate } from './backupFull.js';
 import { linkPreviewText, unlinkedCount } from './linkAssignments.js';
+import { restrictLockout, outsideMembers, lockoutByPerson, rollForwardAccess } from './visibilityCheck.js';
 import { changedSince, keepStamps } from './changeStamp.js';
 import { usageLevel, SPARK_DAILY_READS, activityLoadIds } from './usageCounter.js';
 import { MeContext } from './components/meContext';
@@ -15155,7 +15156,50 @@ ${linkPreviewText(previews)}`,
     showToast(`Reopened “${p.name}”`);
   };
 
-  const createNewProject = async (name, sourceId = null) => {
+  // Ops wave 1 F (spec §3.6): Owner changes who can view a v2 project. Restricted is refused while
+  // someone outside the project still holds open work in it (they would lose access to it).
+  const activeUidsNow = () => (dirEntries || []).filter((e) => e?.uid && e.status !== 'deactivated').map((e) => e.uid);
+  const changeVisibility = async (pid, to) => {
+    const st = visibilityStateNow(pid);
+    const p = projectsRef.current[pid];
+    if (!st || !p || !isOwner || impersonatingAs) return null;
+    if (st.visibility === to) return to;
+    const nameOf = (u) => meRef.current.nameOf(u) || u;
+    if (to === 'restricted') {
+      const blocked = lockoutByPerson(restrictLockout(st));
+      if (blocked.length) {
+        await dialogs.alert({
+          title: 'Add these people as members first',
+          message: `They hold open work in "${p.name}" but are not project members, so they would lose access to it:\n\n${blocked.map((b) => `• ${nameOf(b.uid)}: ${b.items.slice(0, 3).join('; ')}${b.items.length > 3 ? `; +${b.items.length - 3} more` : ''}`).join('\n')}\n\nAdd them in Members, then change the visibility again. Nothing was changed.`,
+        });
+        return null;
+      }
+    }
+    const owners = p.__v2?.roles?.ownerUids || [];
+    const outside = outsideMembers({ memberUids: st.memberUids, activeUids: activeUidsNow() }).filter((u) => !owners.includes(u));
+    const names = outside.map(nameOf);
+    const list = names.length ? `${names.slice(0, 12).join(', ')}${names.length > 12 ? `, +${names.length - 12} more` : ''}` : 'nobody';
+    const ok = await dialogs.confirm({
+      title: to === 'department' ? 'Let the whole department view this project?' : 'Limit this project to its members?',
+      message: to === 'department'
+        ? `Every active member can then open "${p.name}" and add comments (${outside.length}: ${list}). Editing still follows each person's role.`
+        : `Only project members and the Owner can then open "${p.name}". ${outside.length} people outside the project will no longer see it: ${list}.`,
+      okLabel: to === 'department' ? 'Make department-visible' : 'Make restricted',
+    });
+    if (!ok) return null;
+    const res = await setVisibilityV2(pid, to, st.memberUids);
+    if (res !== 'ok') {
+      showToast(res === 'changed' ? 'Project members changed meanwhile. Reload, then try again. Nothing was changed.'
+        : res === 'denied' ? 'Not allowed: only the workspace Owner changes visibility.' : 'Visibility not changed. Check your connection and try again.');
+      return null;
+    }
+    const label = (v) => (v === 'department' ? 'Department' : 'Restricted');
+    logActivityForProject(pid, { type: 'visibility_changed', description: `Visibility: ${label(st.visibility)} → ${label(to)}`, before: { visibility: st.visibility }, after: { visibility: to } });
+    showToast(`Visibility: ${label(to)}`);
+    return to;
+  };
+
+  const createNewProject = async (name, sourceId = null, access = null) => {
     // G4: "Copy structure from": programs, work streams, weights and roles of the source; no tasks.
     // S13: the source must be loaded (a closed project may not be).
     if (sourceId && !projectsRef.current[sourceId]) await ensureLoaded([sourceId]);
@@ -15175,6 +15219,8 @@ ${linkPreviewText(previews)}`,
       ...(src?.projectLead ? { projectLead: src.projectLead } : {}),
       contributorRegistry: src?.contributorRegistry || defaultDepartments().map((nm) => ({ name: nm })),
       ...roll,
+      // Ops wave 1 F: the Chat webhook of the source, when the Owner kept it ticked.
+      ...(access?.webhook ? { googleChatWebhook: access.webhook } : {}),
     };
     const created = await createProjectStore(p);
     if (!created.project) { showToast(createProjectMessage(created)); return; }
@@ -15199,9 +15245,32 @@ ${linkPreviewText(previews)}`,
         else roleFails++;
       }
       if (copied.roleMoves.length) refreshV2Roles(p.id);
+      // Ops wave 1 F: members, Coordinators and visibility of the source, as ticked in the dialog.
+      if (access) {
+        const nameOf = (u) => meRef.current.nameOf(u) || u;
+        const live = (list) => (list || []).filter((u) => meRef.current.isActive(u));
+        const members = live(access.memberUids);
+        if (members.length) {
+          const st = await addMembersV2(p.id, members);
+          if (st === 'ok') logActivityForProject(p.id, { type: 'members_added', description: `Members copied from "${src.name}": ${members.map(nameOf).join(', ')}` });
+          else roleFails++;
+        }
+        for (const u of live(access.coordinatorUids)) {
+          const st = await changeCoordinatorV2(p.id, 'add', u);
+          if (st === 'ok') logActivityForProject(p.id, { type: 'role_changed', description: `Coordinator added: ${nameOf(u)} (copied from "${src.name}")`, before: null, after: u });
+          else roleFails++;
+        }
+        if (access.coordinatorUids?.length) refreshV2Roles(p.id);
+        if (access.visibility === 'department') {
+          const vs = visibilityStateNow(p.id);
+          const st = vs ? await setVisibilityV2(p.id, 'department', vs.memberUids) : 'error';
+          if (st === 'ok') logActivityForProject(p.id, { type: 'visibility_changed', description: `Visibility: Restricted → Department (copied from "${src.name}")`, before: { visibility: 'restricted' }, after: { visibility: 'department' } });
+          else roleFails++;
+        }
+      }
     }
     showToast(created.status !== 'ok' ? createProjectMessage(created)
-      : roleFails ? `Created “${p.name}”; ${roleFails} role(s) not copied: set them in Roles….` : `Created project “${p.name}”`);
+      : roleFails ? `Created “${p.name}”; ${roleFails} role(s) or access setting(s) not copied: check Roles…, Members and Project settings.` : `Created project “${p.name}”`);
     // Task 5: offer Q1 of the new year; it opens the preview (nothing is written until Create there).
     const made = projectsRef.current[p.id];
     // Part 3 R-p: also list the source's add-hoc cases flagged "plan next year", and (review M4)
@@ -15871,7 +15940,15 @@ ${linkPreviewText(previews)}`,
         )}
 
         {showNewProject && (
-          <NewProjectModal projects={projects} projectIds={meta?.projectIds || []} loading={loadingClosed} onClose={() => setShowNewProject(false)} onCreate={createNewProject} />
+          <NewProjectModal projects={projects} projectIds={meta?.projectIds || []} loading={loadingClosed} onClose={() => setShowNewProject(false)} onCreate={createNewProject}
+            accessOf={(id) => {
+              // Ops wave 1 F: what Copy structure may take over (v2 source, active people only).
+              const st = visibilityStateNow(id);
+              const src = projects[id];
+              if (!st || !src) return null;
+              return rollForwardAccess({ ...st, webhook: src.googleChatWebhook, isActive: meValue.isActive, ownerUids: src.__v2?.roles?.ownerUids || [] });
+            }}
+            nameOf={meValue.nameOf} />
         )}
         {showImport && (
           <ImportModal onClose={() => setShowImport(false)} onImport={handleFileImport} />
@@ -15946,6 +16023,8 @@ ${linkPreviewText(previews)}`,
             directory={directory}
             onClose={() => setShowProjectSettings(false)}
             onSave={(updated) => { updateProject(updated); logActivity({ type: 'project_settings', description: `Updated project settings for "${updated.name}"` }); showToast('Project settings saved'); }}
+            visibility={project.__v2 ? (visibilityStateNow(project.id)?.visibility || null) : null}
+            onChangeVisibility={isOwner && !impersonatingAs && project.__v2 ? (to) => changeVisibility(project.id, to) : null}
             onCloseProject={isOwner && !impersonatingAs ? () => { setShowProjectSettings(false); closeProject(project.id); } : null}
             onReopenProject={isOwner && !impersonatingAs ? () => { setShowProjectSettings(false); reopenProject(project.id); } : null}
             dialogs={dialogs}
@@ -16245,7 +16324,9 @@ function RolesModal({ project, roles, me, people = [], focus = null, onChangeRol
   );
 }
 
-function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author }) {
+function ProjectSettingsModal({ project, directory = [], onClose, onSave, onCloseProject = null, onReopenProject = null, dialogs, isOwner = false, author, visibility = null, onChangeVisibility = null }) {
+  const [vis, setVis] = useState(visibility);
+  const [visBusy, setVisBusy] = useState(false);
   const settingsReadOnly = !isOwner && !!project.__v2;
   const [kind, setKind] = useState(projectKind(project));
   const [opYear, setOpYear] = useState(project.year ?? project.creditYear ?? currentYearVN(new Date()));
@@ -17285,6 +17366,24 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
       </div>
       </fieldset>
 
+      {vis && (
+        <div style={{ marginTop: 20, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.surface }}>
+          <FieldLabel>Visibility</FieldLabel>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12.5, color: TOK.ink, flex: 1, minWidth: 220 }}>
+              {vis === 'department' ? 'Department — every active member can view and comment.' : 'Restricted — project members and the Owner only.'}
+              <span style={{ display: 'block', fontSize: 11.5, color: TOK.muted, marginTop: 2 }}>Saved at once (not with Save). Editing always follows each person's role.</span>
+            </span>
+            {onChangeVisibility && (
+              <Btn size="sm" disabled={visBusy} onClick={async () => {
+                setVisBusy(true);
+                try { const r = await onChangeVisibility(vis === 'department' ? 'restricted' : 'department'); if (r) setVis(r); } finally { setVisBusy(false); }
+              }}>{vis === 'department' ? 'Make restricted…' : 'Make department-visible…'}</Btn>
+            )}
+          </div>
+        </div>
+      )}
+
       {(onCloseProject || onReopenProject) && (
         <div style={{ marginTop: 20, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 12, background: TOK.surface }}>
           <FieldLabel>Project status</FieldLabel>
@@ -17310,10 +17409,26 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
   );
 }
 
-function NewProjectModal({ projects = {}, projectIds = [], loading = false, onClose, onCreate }) {
+function NewProjectModal({ projects = {}, projectIds = [], loading = false, onClose, onCreate, accessOf = () => null, nameOf = (u) => u }) {
   const [name, setName] = useState('');
   const [sourceId, setSourceId] = useState('');
-  const submit = () => { if (name.trim()) onCreate(name, sourceId || null); };
+  // Ops wave 1 F: access of the source to copy, each ticked by default.
+  const access = sourceId ? accessOf(sourceId) : null;
+  const [keep, setKeep] = useState({ members: true, coordinators: true, visibility: true, webhook: true });
+  const chosenAccess = () => (access ? {
+    memberUids: keep.members ? access.memberUids : [],
+    coordinatorUids: keep.coordinators ? access.coordinatorUids : [],
+    visibility: keep.visibility ? access.visibility : 'restricted',
+    webhook: keep.webhook ? access.webhook : null,
+  } : null);
+  const submit = () => { if (name.trim()) onCreate(name, sourceId || null, chosenAccess()); };
+  const names = (uids) => `${uids.slice(0, 8).map(nameOf).join(', ')}${uids.length > 8 ? `, +${uids.length - 8} more` : ''}`;
+  const accessRows = access ? [
+    access.memberUids.length && { key: 'members', label: `Members (${access.memberUids.length}): ${names(access.memberUids)}` },
+    access.coordinatorUids.length && { key: 'coordinators', label: `Coordinators: ${names(access.coordinatorUids)}` },
+    access.visibility === 'department' && { key: 'visibility', label: 'Visibility: Department (every active member can view)' },
+    access.webhook && { key: 'webhook', label: 'Google Chat webhook' },
+  ].filter(Boolean) : [];
   // G4: copying a structure suggests next year's name ("AF 2026 Operation" -> "AF 2027 Operation").
   const pickSource = (id) => {
     setSourceId(id);
@@ -17340,6 +17455,18 @@ function NewProjectModal({ projects = {}, projectIds = [], loading = false, onCl
             ? `Operation: creates year ${Number(projects[sourceId].year) + 1} with the same programs, function keys, roles and recurring templates. No tasks are copied.`
             : 'Operation: the source has no year, so recurring templates are not copied. Set the year in Project settings after creating.'}
         </p>
+      )}
+      {accessRows.length > 0 && (
+        <fieldset style={{ margin: '0 0 12px', border: '1px solid ' + TOK.line, borderRadius: 6, padding: '6px 10px' }}>
+          <legend style={{ fontSize: 11.5, color: TOK.muted, padding: '0 4px' }}>Also copy</legend>
+          {accessRows.map((r) => (
+            <label key={r.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12.5, padding: '2px 0', color: TOK.ink }}>
+              <input type="checkbox" checked={keep[r.key]} onChange={(e) => setKeep({ ...keep, [r.key]: e.target.checked })} style={{ marginTop: 2 }} />
+              <span>{r.label}</span>
+            </label>
+          ))}
+          <div style={{ fontSize: 11.5, color: TOK.muted, marginTop: 2 }}>Not ticked: the new project starts restricted, with only you (and the people given a role).</div>
+        </fieldset>
       )}
       <FieldLabel>Project name</FieldLabel>
       <Input
