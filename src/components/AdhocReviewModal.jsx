@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { TOK, FONT_STACK, FONT_NUM } from '../theme.js';
 import { currentAdhocLists } from '../adhocLists.js';
-import { CAUSES, UNSPECIFIED, adhocReview, labelOf, processLabel, caseListRows } from '../adhoc.js';
+import { UNSPECIFIED, adhocReview, labelOf, processLabel, caseListRows } from '../adhoc.js';
 import { isValidYear } from '../workStructure.js';
 
 const th = { textAlign: 'left', fontWeight: 600, fontSize: 11.5, color: TOK.muted, padding: '5px 8px', borderBottom: '1px solid ' + TOK.line, whiteSpace: 'nowrap' };
@@ -81,7 +81,7 @@ export function AdhocReviewModal({ Modal, project, onClose, showToast = null }) 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 14 }}>
           <Breakdown title="Request type" bucket={review.byType} labelFn={(c) => labelOf(currentAdhocLists().requestTypes, c)} />
           <Breakdown title="Requesting dept" bucket={review.byRequester} labelFn={(c) => labelOf(currentAdhocLists().departments, c)} />
-          <Breakdown title="Cause" bucket={review.byCause} labelFn={(c) => labelOf(CAUSES, c)} />
+          <Breakdown title="Cause" bucket={review.byCause} labelFn={(c) => labelOf(currentAdhocLists().causes, c)} />
           <Breakdown title="Process" bucket={review.byProcess} labelFn={processLabel} />
         </div>
 

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, Edit2, Lock, Plus, Unlock } from 'lucide-react';
 import { TOK, FONT_STACK, FONT_NUM } from '../theme.js';
-import { FUNCTIONS, FUNCTION_GROUPS, functionLabel, currentYearVN } from '../workStructure.js';
+import { functionChoices, functionOptionLabel, functionLabel, currentYearVN } from '../workStructure.js';
 import { validateKR, krProgress, latestCheckIn, newKrId, KR_STATUSES, checkInDateError, checkInMaxDate, suggestSplit, sharesValid, krCp, krCpShares } from '../keyResults.js';
 import { loadKeyResults, saveKeyResult, addCheckIn, voidCheckIn, loadSplit, saveSplit } from '../keyResultsStore';
 import { buildDirectoryIndex, personKey } from '../directory';
@@ -32,10 +32,11 @@ const todayVN = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice
 const fmt = (v, unit) => (v == null ? '—' : `${v}${unit ? ' ' + unit : ''}`);
 const disabledLook = (off) => (off ? { opacity: 0.55, cursor: 'not-allowed' } : null);
 
-const GROUPED_FUNCTIONS = [
-  ...Object.entries(FUNCTION_GROUPS).map(([g, label]) => ({ label, items: FUNCTIONS.filter((f) => f.group === g) })),
-  { label: 'Other', items: FUNCTIONS.filter((f) => !f.group) },
-].filter((g) => g.items.length);
+// Shown functions, plus the ones already linked even when hidden (ops wave 1 E2).
+const groupedFunctions = (keep) => {
+  const { groups, other } = functionChoices(keep);
+  return [...groups, { label: 'Other', items: other }];
+};
 
 function blankDraft(year) {
   return {
@@ -418,13 +419,13 @@ export function KeyResultsView({ isOwner = false, readOnly = false, uid = null, 
       <fieldset style={{ marginTop: 10, border: '1px solid ' + TOK.line, borderRadius: 6, padding: '6px 10px' }}>
         <legend style={{ fontSize: 11.5, color: TOK.muted, padding: '0 4px' }}>Linked functions</legend>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px' }}>
-          {GROUPED_FUNCTIONS.map((g) => (
+          {groupedFunctions(draft.functionKeys).map((g) => (
             <div key={g.label} style={{ minWidth: 230, flex: '1 1 230px' }}>
               <div style={{ fontSize: 11.5, fontWeight: 600, color: TOK.subtle, margin: '4px 0 2px' }}>{g.label}</div>
               {g.items.map((f) => (
                 <label key={f.key} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, padding: '1px 0' }}>
                   <input type="checkbox" checked={draft.functionKeys.includes(f.key)} onChange={() => toggleFn(f.key)} />
-                  {functionLabel(f.key)}
+                  {functionOptionLabel(f)}
                 </label>
               ))}
             </div>

@@ -1,29 +1,16 @@
 // Add-hoc cases (plan docs/superpowers/plans/2026-12-02-work-structure-part3-5.md, R-j / R-k).
 // Each work stream of an ADHOC program is one case; its details live in `ws.adhoc`.
-// Sources / causes are code constants. Departments and request types are editable by the Owner
-// (src/adhocLists.js); functions read the current lists unless a list is passed in. Codes are stable.
-import { FUNCTIONS, projectKind } from './workStructure.js';
+// Departments, request types, sources and causes are editable by the Owner (src/adhocLists.js);
+// functions read the current lists unless a list is passed in. Codes are stable.
+import { currentFunctions, functionLabel, projectKind } from './workStructure.js';
 import { DEFAULT_ADHOC_LISTS, currentAdhocLists } from './adhocLists.js';
 import { taskHandInDate } from './coaching.js';
 
-export const REQUEST_SOURCES = [
-  { code: 'department', label: 'Department' },
-  { code: 'bod', label: 'BOD' },
-  { code: 'external', label: 'External party' },
-  { code: 'internal', label: 'Internal (AF)' },
-];
-
 // Defaults (first release); the live lists come from currentAdhocLists().
+export const REQUEST_SOURCES = DEFAULT_ADHOC_LISTS.sources;
 export const REQUESTER_DEPTS = DEFAULT_ADHOC_LISTS.departments;
 export const REQUEST_TYPES = DEFAULT_ADHOC_LISTS.requestTypes;
-
-export const CAUSES = [
-  { code: 'unforeseen', label: 'Unforeseen' },
-  { code: 'process_gap', label: 'Process gap' },
-  { code: 'planning_gap', label: 'Planning gap' },
-  { code: 'regulatory_change', label: 'Regulatory change' },
-  { code: 'other', label: 'Other' },
-];
+export const CAUSES = DEFAULT_ADHOC_LISTS.causes;
 
 export const NOTE_MAX = 2000;
 export const UNSPECIFIED = 'unspecified';
@@ -39,11 +26,11 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 /** @returns {string|null} an error message, or null when the case is valid. */
 export function validateCase(c, lists = currentAdhocLists()) {
   if (!c || typeof c !== 'object') return 'Case details are missing';
-  if (!has(REQUEST_SOURCES, c.source)) return 'Unknown request source';
+  if (!has(lists.sources, c.source)) return 'Unknown request source';
   if (!has(lists.departments, c.requesterDept)) return 'Unknown requesting department';
   if (!has(lists.requestTypes, c.requestType)) return 'Unknown request type';
-  if (!has(CAUSES, c.cause)) return 'Unknown cause';
-  if (c.processKey != null && (c.processKey === 'ADHOC' || !FUNCTIONS.some((f) => f.key === c.processKey))) {
+  if (!has(lists.causes, c.cause)) return 'Unknown cause';
+  if (c.processKey != null && (c.processKey === 'ADHOC' || !currentFunctions().some((f) => f.key === c.processKey))) {
     return 'Unknown process';
   }
   if (typeof c.planNextYear !== 'boolean') return 'Plan next year must be yes or no';
@@ -158,8 +145,7 @@ export function setCase(project, pgId, wsId, adhoc) {
 
 export const processLabel = (key) => {
   if (key == null || key === UNSPECIFIED) return 'Unspecified';
-  const fn = FUNCTIONS.find((x) => x.key === key);
-  return fn ? `${fn.key} ${fn.label}` : key;
+  return functionLabel(key);
 };
 
 /** Case list rows for the Excel export (header first). */
@@ -168,8 +154,8 @@ export function caseListRows(review, lists = currentAdhocLists()) {
   const rows = arr(review?.cases).map((c) => {
     const a = c.adhoc || {};
     return [
-      c.name || '', labelOf(lists.requestTypes, a.requestType), labelOf(lists.departments, a.requesterDept), labelOf(REQUEST_SOURCES, a.source),
-      labelOf(CAUSES, a.cause), processLabel(a.processKey), a.planNextYear ? 'Yes' : 'No',
+      c.name || '', labelOf(lists.requestTypes, a.requestType), labelOf(lists.departments, a.requesterDept), labelOf(lists.sources, a.source),
+      labelOf(lists.causes, a.cause), processLabel(a.processKey), a.planNextYear ? 'Yes' : 'No',
       c.tasks, c.hours, c.onTime, c.late, c.open, c.overdue || 0, c.pending || 0, a.note || '',
     ];
   });

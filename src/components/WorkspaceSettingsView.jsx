@@ -1,10 +1,13 @@
 // Ops wave 1 E (spec docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md §3.5): Owner-only
 // Settings page. One section saved at a time (onSave(section, value) -> data.ts saveConfigSection,
 // throws on failure). Each value shows its default; "Reset to default" puts the default back in the
-// form (saved with the section). Lists (Add-hoc, functions, departments) come in PR E2.
+// form (saved with the section). E2: Lists (departments, Add-hoc lists) and Operation functions.
 import { useState } from 'react';
 import { TOK, FONT_STACK } from '../theme.js';
 import { DEFAULT_CONFIG, FIELD_RANGES, sectionError, HOLIDAY_LABEL_MAX } from '../workspaceConfig.js';
+import { LIST_KEYS, listError } from '../adhocLists.js';
+import { functionListError } from '../workStructure.js';
+import { ListEditor, FunctionListEditor } from './ListEditor.jsx';
 
 const field = { fontFamily: FONT_STACK, fontSize: 13, padding: '5px 8px', border: '1px solid ' + TOK.lineStrong, borderRadius: 6, background: TOK.surface, color: TOK.ink, minWidth: 0 };
 const btn = { fontFamily: FONT_STACK, fontSize: 12.5, padding: '5px 10px', borderRadius: 6, border: '1px solid ' + TOK.lineStrong, background: TOK.surface, color: TOK.ink, cursor: 'pointer', whiteSpace: 'nowrap' };
@@ -33,7 +36,16 @@ const TITLES = {
   capacity: ['Capacity', 'Used when a person has no capacity of their own in People directory.'],
   workload: ['Workload', 'One definition for Team and Portfolio. A person is shown at the worse of the task-count level and the hours level.'],
   reminders: ['Reminders', 'How long items wait or stay listed in My Work, Portfolio and RAID.'],
+  adhocLists: ['Lists', 'Renaming changes the name on old items too. Hidden items are no longer offered; old items keep them and reports still count them.'],
+  functions: ['Operation functions', 'Function of a program in an Operation project, Process of an Add-hoc case, functions linked to a Key Result. Codes (P-01…) never change; "Add-hoc" is fixed.'],
 };
+const LIST_TITLES = {
+  departments: ['Departments', 'One list: Add-hoc requesting department, default contributors of a new project, department in People directory.'],
+  requestTypes: ['Add-hoc request types', null],
+  sources: ['Add-hoc request sources', null],
+  causes: ['Add-hoc root causes', null],
+};
+const trimmed = (l) => l.map((x) => ({ ...x, label: x.label.trim() }));
 
 function SectionShell({ section, error, saving, dirty, onSave, children }) {
   const [title, help] = TITLES[section];
@@ -125,8 +137,45 @@ function CalendarSection({ value, onSave }) {
   );
 }
 
-/** config = resolved settings (configFrom); usageToday = approximate reads today or null. */
-export function WorkspaceSettingsView({ config, onSave, usageToday = null, dailyLimit = 50000 }) {
+function ListsSection({ value, onSave }) {
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const error = LIST_KEYS.map((k) => listError(draft[k]) && `${LIST_TITLES[k][0]}: ${listError(draft[k])}`).find(Boolean) || null;
+  const next = Object.fromEntries(LIST_KEYS.map((k) => [k, trimmed(draft[k])]));
+  const dirty = JSON.stringify(next) !== JSON.stringify(Object.fromEntries(LIST_KEYS.map((k) => [k, value[k]])));
+  const save = async () => { setSaving(true); try { await onSave('adhocLists', next); } finally { setSaving(false); } };
+  return (
+    <SectionShell section="adhocLists" error={dirty ? error : null} saving={saving} dirty={dirty} onSave={save}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+        {LIST_KEYS.map((k) => (
+          <ListEditor key={k} title={LIST_TITLES[k][0]} help={LIST_TITLES[k][1]} list={draft[k]} idPrefix={`list-${k}`}
+            onChange={(l) => setDraft({ ...draft, [k]: l })} />
+        ))}
+      </div>
+    </SectionShell>
+  );
+}
+
+function FunctionsSection({ value, onSave }) {
+  const [items, setItems] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const next = trimmed(items);
+  const error = functionListError(next);
+  const dirty = JSON.stringify(next) !== JSON.stringify(value);
+  const save = async () => { setSaving(true); try { await onSave('functions', { items: next }); } finally { setSaving(false); } };
+  return (
+    <SectionShell section="functions" error={dirty ? error : null} saving={saving} dirty={dirty} onSave={save}>
+      <FunctionListEditor items={items} onChange={setItems} />
+    </SectionShell>
+  );
+}
+
+/**
+ * config = resolved settings (configFrom); lists = resolved Add-hoc / department lists
+ * (adhocListsFrom); functionItems = editable functions (functionItemsFrom); usageToday = approximate
+ * reads today or null.
+ */
+export function WorkspaceSettingsView({ config, lists, functionItems, onSave, usageToday = null, dailyLimit = 50000 }) {
   // key = saved value, so a section's form restarts from what was saved.
   return (
     <div style={{ padding: 20, maxWidth: 820, display: 'flex', flexDirection: 'column', gap: 14, fontFamily: FONT_STACK }}>
@@ -137,6 +186,9 @@ export function WorkspaceSettingsView({ config, onSave, usageToday = null, daily
       <NumberSection key={'c' + JSON.stringify(config.capacity)} section="capacity" value={config.capacity} onSave={onSave} />
       <NumberSection key={'w' + JSON.stringify(config.workload)} section="workload" value={config.workload} onSave={onSave} />
       <NumberSection key={'r' + JSON.stringify(config.reminders)} section="reminders" value={config.reminders} onSave={onSave} />
+      <div id="settings-lists-anchor" />
+      <ListsSection key={'l' + JSON.stringify(lists)} value={lists} onSave={onSave} />
+      <FunctionsSection key={'f' + JSON.stringify(functionItems)} value={functionItems} onSave={onSave} />
       <section style={card}>
         <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: TOK.ink }}>Usage</h3>
         <div style={{ fontSize: 13, color: TOK.ink }}>

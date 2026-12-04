@@ -3,9 +3,9 @@
 // comes in as a prop: no App.jsx import. onSave(adhoc) writes on the latest tree (caller).
 import { useState } from 'react';
 import { TOK, FONT_STACK } from '../theme.js';
-import { REQUEST_SOURCES, CAUSES, NOTE_MAX, validateCase, blankCase } from '../adhoc.js';
+import { NOTE_MAX, validateCase, blankCase } from '../adhoc.js';
 import { currentAdhocLists, optionsFor } from '../adhocLists.js';
-import { FUNCTIONS, FUNCTION_GROUPS, functionLabel } from '../workStructure.js';
+import { functionChoices, functionOptionLabel } from '../workStructure.js';
 
 const field = { fontFamily: FONT_STACK, fontSize: 13, padding: '5px 8px', border: '1px solid ' + TOK.lineStrong, borderRadius: 6, background: TOK.surface, color: TOK.ink };
 const labelStyle = { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: TOK.muted };
@@ -46,15 +46,15 @@ export function AdhocCaseModal({ Modal, wsName, initial = null, onSave, onClose 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
           <ListSelect label="Request type" list={optionsFor(lists.requestTypes, initial?.requestType)} value={c.requestType} onChange={(v) => set('requestType', v)} />
           <ListSelect label="Requesting department" list={optionsFor(lists.departments, initial?.requesterDept)} value={c.requesterDept} onChange={(v) => set('requesterDept', v)} />
-          <ListSelect label="Source" list={REQUEST_SOURCES} value={c.source} onChange={(v) => set('source', v)} />
-          <ListSelect label="Cause" list={CAUSES} value={c.cause} onChange={(v) => set('cause', v)} />
+          <ListSelect label="Source" list={optionsFor(lists.sources, initial?.source)} value={c.source} onChange={(v) => set('source', v)} />
+          <ListSelect label="Cause" list={optionsFor(lists.causes, initial?.cause)} value={c.cause} onChange={(v) => set('cause', v)} />
         </div>
         <label style={labelStyle}>Process (optional)
           <select style={field} value={c.processKey || ''} onChange={(e) => set('processKey', e.target.value || null)} aria-label="Process">
             <option value="">— None</option>
-            {Object.keys(FUNCTION_GROUPS).map((g) => (
-              <optgroup key={g} label={FUNCTION_GROUPS[g]}>
-                {FUNCTIONS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
+            {functionChoices([initial?.processKey]).groups.map((g) => (
+              <optgroup key={g.group} label={g.label}>
+                {g.items.map((f) => <option key={f.key} value={f.key}>{functionOptionLabel(f)}</option>)}
               </optgroup>
             ))}
           </select>

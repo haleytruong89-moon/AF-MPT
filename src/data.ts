@@ -228,31 +228,13 @@ export async function upsertInvite(
   });
 }
 
-type AdhocListItem = { code: string; label: string; active: boolean };
 /**
- * HOD 02/12: Owner edits the Add-hoc lists. Writes only `config.adhocLists` (field path), so the
- * rest of `config` and the workspace doc are untouched. Rules: `config` is Owner-only.
- */
-export async function saveAdhocLists(
-  lists: { departments: AdhocListItem[]; requestTypes: AdhocListItem[] },
-  ownerEmail: string
-): Promise<{ departments: AdhocListItem[]; requestTypes: AdhocListItem[]; updatedAt: string; updatedBy: string }> {
-  const value = {
-    departments: lists.departments.map(({ code, label, active }) => ({ code, label, active })),
-    requestTypes: lists.requestTypes.map(({ code, label, active }) => ({ code, label, active })),
-    updatedAt: new Date().toISOString(),
-    updatedBy: ownerEmail.toLowerCase(),
-  };
-  await updateDoc(META_REF(), { 'config.adhocLists': value });
-  return value;
-}
-
-/**
- * Ops wave 1 E: Owner saves one Settings section. Writes only `config.<section>` (field path),
+ * Ops wave 1 E: Owner saves one Settings section (E2: also `adhocLists` = departments / Add-hoc
+ * lists, `functions` = Operation functions; replaces the former saveAdhocLists). Writes only `config.<section>` (field path),
  * stamped with updatedAt / updatedBy; null = reset to default (field removed). Rules: `config` is Owner-only.
  */
 export async function saveConfigSection(
-  section: 'calendar' | 'capacity' | 'workload' | 'reminders',
+  section: 'calendar' | 'capacity' | 'workload' | 'reminders' | 'adhocLists' | 'functions',
   value: Record<string, unknown> | null,
   ownerEmail: string
 ): Promise<Record<string, unknown> | null> {

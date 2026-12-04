@@ -16,7 +16,7 @@ import { GlossaryList } from './components/Glossary';
 import { DirectoryModal } from './components/DirectoryModal';
 import Walkthrough from './components/Walkthrough/Walkthrough';
 import { useAuth } from './auth';
-import { useUserDirectory, useWorkspaceDirectory, saveAdhocLists, saveConfigSection } from './data';
+import { useUserDirectory, useWorkspaceDirectory, saveConfigSection } from './data';
 import { buildDirectoryIndex, canonicalPerson, pickerPeople, personKey, personLabel, findMember, meKey, isMeFor } from './directory';
 import { validateWebhookUrl, buildTestText, postToChat, WEBHOOK_PREFIX, buildActionCard, getNotifyPref, setNotifyPref, buildNewActionCard, buildCloseSubmittedCard, buildCloseRejectedCard, buildCloseReassignedCard, buildBlockerCard } from './chatNotify';
 import { transferCandidates, OWNER_WRITE_FLAG, transferLocked, TRANSFER_LOCKED_MESSAGE } from './ownership';
@@ -64,7 +64,7 @@ import { DEFAULT_DEADLINE_TYPE, ACTIVITY_THRESHOLDS, DEFAULT_DASHBOARD_WINDOW, b
 // P3 Task 7: close flow choke point, task-panel close control, View as read-only.
 import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, reassignClose, eligibleApprovers, canCloseDirectly } from './closeFlow';
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
-import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, FUNCTIONS, FUNCTION_GROUPS, functionLabel, bootIds, needsAllProjects } from './workStructure.js';
+import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, functionChoices, functionOptionLabel, functionLabel, functionItemsFrom, setCurrentFunctionItems, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
 import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
 import { buildBackup, backupReadEstimate } from './backupFull.js';
@@ -76,9 +76,8 @@ import { RecurringModal } from './components/RecurringModal';
 import { KeyResultsView } from './components/KeyResultsView';
 import { AdhocCaseModal } from './components/AdhocCaseModal';
 import { AdhocReviewModal } from './components/AdhocReviewModal';
-import { AdhocListsModal } from './components/AdhocListsModal';
 import { WorkspaceSettingsView } from './components/WorkspaceSettingsView';
-import { adhocListsFrom, setCurrentAdhocLists, currentAdhocLists } from './adhocLists.js';
+import { adhocListsFrom, setCurrentAdhocLists, currentAdhocLists, activeDepartmentNames } from './adhocLists.js';
 import { isAdhocCaseProgram, caseChip, caseActivityText, setCase, adhocReview, canSeeAdhocReview } from './adhoc.js';
 import { diffTemplates, generateQuarter, generationInputs, appendGenerated, previewChecks, nothingToCreateText, rollForwardPatch, droppedTemplateCount } from './recurring.js';
 import { CloseControl } from './components/CloseControl';
@@ -134,9 +133,10 @@ const BRIEFING_DEFAULT_WINDOW_DAYS = 7;
 
 // ─── Credit allocation (v22+) ───
 
-// Default company departments — seeded into contributorRegistry for new projects.
+// Default company departments — seeded into contributorRegistry for new projects. Ops wave 1 E2:
+// the shown departments of Settings → Lists (one list for the workspace).
 // Owner can add/remove via Project Settings → Contributor registry.
-const DEFAULT_DEPARTMENTS = ['HR', 'QA', 'GA', 'Legal', 'IT', 'FIN', 'AF', 'BOD'];
+const defaultDepartments = () => activeDepartmentNames();
 
 // v30 Phase 4 — Views eligible to be the workspace/personal default landing
 // view. Owner-only views (portfolio, credit-report, team-overview) excluded
@@ -1227,7 +1227,7 @@ async function parseExcelFile(file, dirIndex = null) {
     creditPoints: DEFAULT_CREDIT_POINTS,
     creditYear: new Date().getFullYear(),
     projectLeadShare: 10,
-    contributorRegistry: DEFAULT_DEPARTMENTS.map((name) => ({ name })),
+    contributorRegistry: defaultDepartments().map((name) => ({ name })),
   };
   const progMap = new Map(), wsMap = new Map();
   for (const r of rows) {
@@ -7277,12 +7277,14 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
                     title="Function" aria-label={`Function of program "${pg.name}"`}
                     style={{ fontSize: 11, fontFamily: FONT_STACK, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 6, padding: '2px 4px', maxWidth: 170 }}>
                     <option value="">— Function</option>
-                    {Object.keys(FUNCTION_GROUPS).map((g) => (
-                      <optgroup key={g} label={FUNCTION_GROUPS[g]}>
-                        {FUNCTIONS.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
-                      </optgroup>
-                    ))}
-                    {FUNCTIONS.filter((f) => !f.group).map((f) => <option key={f.key} value={f.key}>{functionLabel(f.key)}</option>)}
+                    {(({ groups, other }) => [
+                      ...groups.map((g) => (
+                        <optgroup key={g.group} label={g.label}>
+                          {g.items.map((f) => <option key={f.key} value={f.key}>{functionOptionLabel(f)}</option>)}
+                        </optgroup>
+                      )),
+                      ...other.map((f) => <option key={f.key} value={f.key}>{functionOptionLabel(f)}</option>),
+                    ])(functionChoices([pg.functionKey]))}
                   </select>
                 ) : pg.functionKey ? (
                   <span style={{ fontSize: 11, color: TOK.programFg, background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 999, padding: '1px 8px' }}>{functionLabel(pg.functionKey)}</span>
@@ -13429,6 +13431,8 @@ export default function App() {
   useMemo(() => setCurrentAdhocLists(adhocListsFrom(meta?.config)), [meta?.config]);
   // Ops wave 1 E: Settings (calendar, capacity, workload, reminders) for every pure helper.
   useMemo(() => setCurrentConfig(configFrom(meta?.config)), [meta?.config]);
+  // Ops wave 1 E2: Owner-edited Operation functions.
+  useMemo(() => setCurrentFunctionItems(functionItemsFrom(meta?.config)), [meta?.config]);
   const [projects, setProjects] = useState({}); // id → project
   // Latest projects for handlers invoked after an await or a delay (B4 review fix).
   const projectsRef = useRef(projects);
@@ -13443,7 +13447,6 @@ export default function App() {
   const [activityLogFor, setActivityLogFor] = useState(null);
   const [showReplacePerson, setShowReplacePerson] = useState(false); // W3-D2: null = closed, '' = all projects, pid
   const [showAdhocReview, setShowAdhocReview] = useState(false); // Part 3 R-p
-  const [showAdhocLists, setShowAdhocLists] = useState(false); // HOD 02/12: Owner edits Add-hoc lists
   const [showRecurring, setShowRecurring] = useState(false); // Work structure part 2: recurring templates (Owner, Operation v2)
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [toast, setToast] = useState(null);
@@ -15170,7 +15173,7 @@ ${linkPreviewText(previews)}`,
       creditYear: new Date().getFullYear(),
       projectLeadShare: src && typeof src.projectLeadShare === 'number' ? src.projectLeadShare : 10,
       ...(src?.projectLead ? { projectLead: src.projectLead } : {}),
-      contributorRegistry: src?.contributorRegistry || DEFAULT_DEPARTMENTS.map((nm) => ({ name: nm })),
+      contributorRegistry: src?.contributorRegistry || defaultDepartments().map((nm) => ({ name: nm })),
       ...roll,
     };
     const created = await createProjectStore(p);
@@ -15716,7 +15719,7 @@ ${linkPreviewText(previews)}`,
               )}
               {view === 'workspace-settings' && isOwner && !impersonatingAs && (
                 <div style={{ flex: 1, overflow: 'auto' }}>
-                  <WorkspaceSettingsView config={currentConfig()} usageToday={usageToday} dailyLimit={SPARK_DAILY_READS}
+                  <WorkspaceSettingsView config={currentConfig()} lists={currentAdhocLists()} functionItems={functionItemsFrom(meta?.config)} usageToday={usageToday} dailyLimit={SPARK_DAILY_READS}
                     onSave={async (section, value) => {
                       try {
                         const saved = await saveConfigSection(section, value, authUser?.email || '');
@@ -15851,7 +15854,11 @@ ${linkPreviewText(previews)}`,
                 { label: 'Add-hoc review…', icon: <BarChart3 size={13} />, onClick: () => setShowAdhocReview(true) },
               ] : []),
               ...(isOwner && !impersonatingAs && project && projectKind(project) === 'operation' ? [
-                { label: 'Add-hoc lists…', icon: <Edit2 size={13} />, onClick: () => setShowAdhocLists(true) },
+                // Ops wave 1 E2: the lists live in Settings → Lists.
+                { label: 'Add-hoc lists…', icon: <Edit2 size={13} />, onClick: () => {
+                  setView('workspace-settings');
+                  setTimeout(() => document.getElementById('settings-lists-anchor')?.scrollIntoView({ block: 'start' }), 60);
+                } },
               ] : []),
               // B4: deleting a whole project is workspace-owner only.
               ...(isOwner && project ? [
@@ -15932,15 +15939,6 @@ ${linkPreviewText(previews)}`,
         )}
         {showAdhocReview && !impersonatingAs && canSeeAdhocReview(project, { isOwner, uid: authUser?.uid || null }) && (
           <AdhocReviewModal Modal={Modal} project={project} showToast={showToast} onClose={() => setShowAdhocReview(false)} />
-        )}
-        {showAdhocLists && isOwner && !impersonatingAs && (
-          <AdhocListsModal Modal={Modal} initial={currentAdhocLists()} onClose={() => setShowAdhocLists(false)}
-            onSave={async (lists) => {
-              const saved = await saveAdhocLists(lists, authUser?.email || '');
-              setMeta((m) => (m ? { ...m, config: { ...(m.config || {}), adhocLists: saved } } : m));
-              setShowAdhocLists(false);
-              showToast('Add-hoc lists saved');
-            }} />
         )}
         {showProjectSettings && project && (
           <ProjectSettingsModal
@@ -16422,7 +16420,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
   };
   const seedDefaultDepartments = () => {
     const existing = new Set(contributorRegistry.map((r) => r.name.toLowerCase()));
-    const toAdd = DEFAULT_DEPARTMENTS.filter((d) => !existing.has(d.toLowerCase()));
+    const toAdd = defaultDepartments().filter((d) => !existing.has(d.toLowerCase()));
     if (toAdd.length === 0) {
       dialogs.alert({ title: 'Already seeded', message: 'All default departments are already in the registry.' });
       return;
@@ -17146,7 +17144,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
               <Btn size="sm" variant="primary" onClick={addContributorToRegistry} disabled={!newContribName.trim()}>
                 <Plus size={11} /> Add
               </Btn>
-              <Btn size="sm" onClick={seedDefaultDepartments} title={`Add common company departments: ${DEFAULT_DEPARTMENTS.join(', ')}`}>
+              <Btn size="sm" onClick={seedDefaultDepartments} title={`Add common company departments: ${defaultDepartments().join(', ')}`}>
                 ✨ Seed defaults
               </Btn>
             </div>
@@ -17160,7 +17158,7 @@ function ProjectSettingsModal({ project, directory = [], onClose, onSave, onClos
             <div style={{ marginBottom: 4 }}>📋 Empty registry</div>
             <div>
               Click <strong>✨ Seed defaults</strong> above to add common departments<br />
-              ({DEFAULT_DEPARTMENTS.join(', ')}), or type a custom name and click <strong>+ Add</strong>.
+              ({defaultDepartments().join(', ')}), or type a custom name and click <strong>+ Add</strong>.
             </div>
           </div>
         ) : (

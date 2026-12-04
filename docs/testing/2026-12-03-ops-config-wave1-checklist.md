@@ -30,3 +30,9 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | E6 | E1 | Reminders: escalate after 5 working days, Save; a close request waiting 4 working days | Not escalated; "Reset to default" puts 3 back |
 | E7 | E1 | Type 0 or 2.5 in a number, or amber ≥ red | Save disabled, message "Enter a whole number from … to …" / "amber … below the red" |
 | E8 | E1b | Workload: stretched at 4 open tasks, Save; Team | A person with 3 open tasks (no overdue, no hours) shows balanced, with 4 stretched; stretched ≥ overloaded → Save disabled |
+| E9 | E2 | Owner: Settings → Lists; Operation project ⋯ → Add-hoc lists… | Lists shows Departments, Add-hoc request types, sources, root causes; the menu item opens Settings at Lists (no separate dialog) |
+| E10 | E2 | Lists: add source "Vendor", rename cause "Unforeseen" → "Unexpected", hide cause "Planning gap", Save lists; open Case details of an Add-hoc case | Source offers Vendor; cause reads "Unexpected"; "Planning gap" not offered (a case that already has it shows "Planning gap (hidden)"); Add-hoc review and its Excel show the new names |
+| E11 | E2 | Operation functions: rename P-07, hide P-09, add "Payroll" in "Data, people & strategy", Save | New one gets P-19; Function picker on an Operation program, Case details Process and Key Results show the new names; P-09 not offered except where already chosen ("(hidden)"); Add-hoc stays fixed |
+| E12 | E2 | Hide every item of a list, or give two items the same name | Save disabled, message "Keep at least one … shown" / "… listed twice" / "same name" |
+| E13 | E2 | Departments: add "Purchasing"; New project → Project settings → Contributor registry | Default contributors = shown departments (with Purchasing); "Seed defaults" uses the same list |
+| E14 | E2 | People directory → edit a person | Department is a picker of the shown departments; a person whose department was typed before keeps it, marked "(not in list)" |

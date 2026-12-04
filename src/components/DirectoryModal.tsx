@@ -12,6 +12,7 @@ import {
 import { parseAliases, validateNewPerson, aliasConflictFor, filterDirectory, aliasesAfterRename } from '../directory.js';
 import { defaultCapacityHours, parseCapacityInput } from '../loadHours.js';
 import { TOK, FONT_STACK } from '../theme.js';
+import { departmentChoices } from '../adhocLists.js';
 
 const SAVE_FAILED = 'Couldn’t save the directory change. Check your connection and try again.';
 
@@ -144,8 +145,12 @@ export function DirectoryModal({ entries, onChanged, onClose, ownerEmail, showTo
         disabled={!emailEditable} onChange={(e) => setForm({ ...form, email: e.target.value })} />
       <input style={inputStyle} placeholder="Name" value={form.displayName}
         onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
-      <input style={inputStyle} placeholder="Department" value={form.department}
-        onChange={(e) => setForm({ ...form, department: e.target.value })} />
+      {/* Ops wave 1 E2: one department list (Settings → Lists); an old free-text value stays. */}
+      <select style={inputStyle} aria-label="Department" value={form.department}
+        onChange={(e) => setForm({ ...form, department: e.target.value })}>
+        <option value="">— Department</option>
+        {departmentChoices(form.department).map((d: { value: string; label: string }) => <option key={d.value} value={d.value}>{d.label}</option>)}
+      </select>
       <input style={inputStyle} placeholder="Aliases (comma-separated)" value={form.aliases}
         onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
       {withCapacity && (
