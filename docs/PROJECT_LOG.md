@@ -8,11 +8,11 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 - 14/10/2026: audit code + bàn giao (`docs/handover/`). Phạm vi: vá an toàn dữ liệu, thiết kế lại phân quyền & định danh (uid), chuẩn bị đa workspace.
 - App: React SPA + Firestore (gói Spark, không backend), deploy Vercel từ `main`, rules deploy qua Rules API sau khi CI emulator xanh.
 
-## Trạng thái hiện tại (04/12/2026)
+## Trạng thái hiện tại (05/12/2026)
 
-- Production: `main` @ `ef21114` (đợt 1 cấu hình vận hành: #106–#113, 03–04/12). Rules production: ruleset `79f8c2a6…` (PR B #107 @ `0838ea5`, 03/12 16:09; hoàn tác về `3e9bb324…`); C–F không đổi rules.
+- Production: `main` @ `284c9b7` (đợt 1 cấu hình vận hành xong: #106–#114, 03–05/12). Rules production: ruleset `79f8c2a6…` (PR B #107 @ `0838ea5`, 03/12 16:09; hoàn tác về `3e9bb324…`); C–G không đổi rules.
 - Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
-- Kiểm tra tự động trên nhánh mới nhất (`feat/work-structure-i`): 1174 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI.
+- Kiểm tra tự động trên `main` @ `284c9b7`: 1249 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI (thêm w12, w13).
 
 ### Mức độ hoàn thiện theo hạng mục
 
@@ -30,7 +30,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 | Phần 4 — Key Results + chia credit KR | ✅ Production (#98, #100), rules 02/12 14:39 | HOD chạy checklist phần 3–5 |
 | Phần 5 — tải theo giờ / công suất | ✅ Production (#101) | HOD chạy checklist phần 3–5 |
 | Phần 6 — portal dịch vụ, BOD nhiều workspace | ⏸ Chờ hạ tầng công ty (GitLab / data warehouse) | — |
-| Cấu hình vận hành đợt 1 (đúng hạn, lượt đọc, Link now, Backup 2, Settings, Lists, visibility, Archive) | ✅ A–F production (#106–#113); G (Archive) PR mở | HOD chạy checklist `docs/testing/2026-12-03-ops-config-wave1-checklist.md`; đợt 2 (phạm vi báo cáo đầy đủ, Chat) sau onboard |
+| Cấu hình vận hành đợt 1 (đúng hạn, lượt đọc, Link now, Backup 2, Settings, Lists, visibility, Archive) | ✅ Production (#106–#114) | HOD chạy checklist `docs/testing/2026-12-03-ops-config-wave1-checklist.md`; đợt 2 (phạm vi báo cáo đầy đủ, Chat) sau onboard |
 | Onboard cả phòng | ⏳ Chưa | Xem "Điều kiện onboard" |
 
 Ước lượng: **code cho phạm vi đã duyệt ~95%** (còn P3.2 / P3.3, C2, phần 6 — đều đã chủ động hoãn); **chạy trên production ~95%** (mọi code đã viết đều đã lên); **sẵn sàng onboard: chưa** — vướng các việc kiểm thử / chốt của HOD bên dưới, không vướng code.
@@ -42,7 +42,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 3. HOD proofread glossary (EN + VI).
 4. ~~HOD xác nhận các lựa chọn tạm~~ (xong 02/12): danh sách phòng / loại yêu cầu Add-hoc → Owner tự chỉnh trong app (#104); KR như cũ; công suất 150 h (#103); giờ quá hạn tính tháng hiện tại.
 5. Xuất JSON + Excel mọi project trước buổi onboard.
-6. Đợt 1 của bản rà soát 03/12 (mục 2: R1–R4, S1–S4, C1–C5), nếu HOD đồng ý Q3-A.
+6. ~~Đợt 1 của bản rà soát 03/12~~ (xong 05/12, #106–#114) → HOD chạy checklist A1–G8.
 
 ### Nợ kỹ thuật đang mở
 
@@ -54,19 +54,19 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Tiếp theo
 
-1. Merge PR G (Archive) → HOD chạy checklist đợt 1 cấu hình vận hành (A1–G8).
+1. HOD hard-refresh, chạy checklist đợt 1 cấu hình vận hành (`docs/testing/2026-12-03-ops-config-wave1-checklist.md`, A1–G8); xuất JSON + Excel trước lần archive thật đầu tiên.
 2. HOD chạy checklist phần 1, 2, 3–5 (gồm dòng 17 Add-hoc lists) + smoke test wave 3; đọc glossary → onboard.
 3. Đã xong 02/12: phần 3–5 lên production (#96, #98, #100, #101; rules F 14:20, G 14:39).
 4. Cuối năm: chốt credit 2026 (sau khi duyệt hết yêu cầu đóng, khóa trọng số + chia KR).
 
 ## Câu hỏi mở chờ HOD
 
-- Q1–Q4 của bản rà soát 03/12 (mục 7).
 - Giả định A1, Q2, Q3, Q6 trong spec phân quyền v2.
 - Khi nào thêm Owner thứ 2 (cần một PR chuẩn bị trước).
 
 ## Nhật ký
 
+- 05/12/2026: #114 (G, Archive) merged → **đợt 1 cấu hình vận hành xong trên production** (A–G, #106–#114). Không PR nào của C–G đổi rules. Còn: HOD chạy checklist A1–G8; đợt 2 (phạm vi báo cáo đầy đủ, Chat) sau onboard.
 - 04/12/2026: #113 (F, visibility + roll-forward) merged. PR G mở (`feat/ops-g-archive`): **Archive** (Owner; trang Archive trong Management, PM xem chỉ đọc): ẩn project khỏi sidebar, Portfolio, Briefing, Meeting, Minutes, All-projects, Search; My Work vẫn giữ việc mở (ghi "Archived project"), Team và mọi báo cáo vẫn tính; archive hàng loạt theo năm; "Include archived" ở Search / Activity log. Không đổi rules; **ghi dữ liệu** (`archivedAt`) khi Owner archive. PR cuối của đợt 1.
 - 04/12/2026: #112 (E2, Lists) merged. PR F mở (`feat/ops-f-visibility`): Project settings → **Visibility** (Owner, lưu ngay; chuyển sang Restricted bị chặn khi người ngoài project còn việc mở — liệt kê để thêm vào Members trước; Activity `visibility_changed`); Copy structure có mục "Also copy" (members, Coordinator, visibility, Chat webhook — mặc định chọn, chỉ người đang active). Kiểm tra dùng chung với `p2:visibility`. Không đổi rules; **ghi dữ liệu** khi Owner bấm đổi visibility / tạo project.
 - 04/12/2026: #111 (E1b, stretched trong Settings) merged. PR E2 mở (`feat/ops-e2-lists`): Settings → **Lists** (phòng ban dùng chung, loại yêu cầu / nguồn / nguyên nhân Add-hoc) và **Operation functions** (đổi tên, ẩn, thêm theo nhóm; mã P-NN cố định; Add-hoc cố định); menu "Add-hoc lists…" mở Settings; mặc định contributor = phòng ban đang hiện; People directory chọn phòng ban (giá trị gõ tay cũ giữ nguyên). Không đổi rules / dữ liệu. Tiếp: F (visibility), G (Archive).
