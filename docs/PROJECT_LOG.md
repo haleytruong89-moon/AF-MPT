@@ -66,6 +66,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 05/12/2026: PR #116 bộ rút kinh nghiệm UI/UX dùng lại cho app khác (`docs/playbooks/ui-ux-playbook/`: skill 12 quy tắc, playbook, checklist, theme + test tương phản). Chỉ tài liệu.
 - 05/12/2026: #114 (G, Archive) merged → **đợt 1 cấu hình vận hành xong trên production** (A–G, #106–#114). Không PR nào của C–G đổi rules. Còn: HOD chạy checklist A1–G8; đợt 2 (phạm vi báo cáo đầy đủ, Chat) sau onboard.
 - 04/12/2026: #113 (F, visibility + roll-forward) merged. PR G mở (`feat/ops-g-archive`): **Archive** (Owner; trang Archive trong Management, PM xem chỉ đọc): ẩn project khỏi sidebar, Portfolio, Briefing, Meeting, Minutes, All-projects, Search; My Work vẫn giữ việc mở (ghi "Archived project"), Team và mọi báo cáo vẫn tính; archive hàng loạt theo năm; "Include archived" ở Search / Activity log. Không đổi rules; **ghi dữ liệu** (`archivedAt`) khi Owner archive. PR cuối của đợt 1.
 - 04/12/2026: #112 (E2, Lists) merged. PR F mở (`feat/ops-f-visibility`): Project settings → **Visibility** (Owner, lưu ngay; chuyển sang Restricted bị chặn khi người ngoài project còn việc mở — liệt kê để thêm vào Members trước; Activity `visibility_changed`); Copy structure có mục "Also copy" (members, Coordinator, visibility, Chat webhook — mặc định chọn, chỉ người đang active). Kiểm tra dùng chung với `p2:visibility`. Không đổi rules; **ghi dữ liệu** khi Owner bấm đổi visibility / tạo project.
