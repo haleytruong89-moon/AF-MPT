@@ -845,6 +845,8 @@ window.storage = {
         const names: Record<string, string> = {};
         // S13: closed projects are listed but not loaded at start (App loads them on demand).
         const closedIds: string[] = [];
+        // Ops wave 1 G: archived projects (hidden from tracking; closed ones are also not loaded).
+        const archivedIds: string[] = [];
         // Ops wave 1 B: change stamp per project (updatedAt|changedAt) for the focus reload.
         const stamps: Record<string, string> = {};
         for (const { id, data: dd } of await listProjectDocs(user.uid)) {
@@ -852,6 +854,7 @@ window.storage = {
           stamps[id] = stampOf(dd);
           if (typeof dd.name === 'string') names[id] = dd.name;
           if (dd.lifecycle === 'closed') closedIds.push(id);
+          if (dd.archivedAt) archivedIds.push(id);
         }
         // currentProjectId is per-user (not workspace-shared) — stored in
         // localStorage so user A's project switch doesn't affect user B.
@@ -876,6 +879,7 @@ window.storage = {
             projectIds,
             names,
             closedIds,
+            archivedIds,
             stamps,
             currentProjectId: validCurrent,
           }),
@@ -970,6 +974,7 @@ window.storage = {
           projectIds: _pids,
           names: _names,
           closedIds: _closedIds,
+          archivedIds: _archivedIds,
           stamps: _stamps,
           currentProjectId: incomingCurrent,
           ...rest
@@ -977,6 +982,7 @@ window.storage = {
         void _pids;
         void _names;
         void _closedIds;
+        void _archivedIds;
         void _stamps;
         if (typeof incomingCurrent === 'string' && incomingCurrent) {
           try {

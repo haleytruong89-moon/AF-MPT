@@ -42,3 +42,11 @@ Spec: `docs/superpowers/specs/2026-12-03-ops-config-wave1-design.md`. Hard-refre
 | F4 | F | New project → Copy structure from a project with members, a Coordinator, Department visibility and a Chat webhook | "Also copy" lists each one, ticked; a deactivated person is not listed |
 | F5 | F | Create with every box ticked; open the new project | Members, Coordinator (Roles…), Visibility Department, webhook in Project settings; Activity has a line for each |
 | F6 | F | Copy structure again, untick everything | New project restricted, only you and the people given a role; no webhook |
+| G1 | G | Owner: sidebar MANAGEMENT → Archive. PM: sidebar | Owner sees Archive (list + "Archive projects of a year"); a PM sees the list only, no Unarchive / bulk; a member sees no Archive |
+| G2 | G | Project settings of a project with open tasks → Archive… | First confirm explains what hides; second confirm gives the open task / action counts; after OK the project leaves the sidebar, Portfolio, Briefing, Meeting, Minutes, All-projects Gantt / Actions / Decisions / RAID; Activity "Archived project" |
+| G3 | G | The PIC of an open task in that project: My Work | The task is still there, project shown as "… · Archived project"; updating it works and the project name is not changed |
+| G4 | G | Team, Credits, Effort, Coaching, My record | The archived project still counts |
+| G5 | G | Search (Ctrl+K) a task name of the archived project; tick "Include archived". Activity log: tick "Include archived" | Not found until ticked; the archived project appears in the project filter only when ticked |
+| G6 | G | Archive → Open on the archived project | Opens it with a banner "Archived project … Unarchive"; Unarchive → back in the sidebar; Activity "Unarchived project" |
+| G7 | G | Archive → "Load details" (if shown), choose a year | Closed projects and projects with no open item are ticked, projects with open work are not; the text counts open items; Archive N… → confirm → all leave the sidebar |
+| G8 | G | Archive a closed project, reload the app | It is not loaded at start (Archive shows "not loaded" until Load details); the Closed group of the sidebar no longer lists it |
