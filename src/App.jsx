@@ -46,6 +46,7 @@ import { filterActivity, activityTypes } from './activityFilter.js';
 import { planActivityAppend } from './activityLog';
 import { meetingTaskLists, takeWithMore } from './meetingLists.js';
 import { extraTaskColumns, exportFileStem, estHoursCell, parseEstHours } from './excelColumns.js';
+import { templateSheets, parseContributorsCell, parseDayFirstDate } from './importTemplate.js';
 import { clampPanelWidth, autoRows, isBriefingDismissed, dismissBriefing, lastSeenMyWork, markMyWorkSeenLocal, readPlanView, writePlanView, readScope, writeScope, readNavHidden, writeNavHidden } from './uiPrefs';
 import { uiTier, canSeeView, landingFor, isPlanView, PLAN_VIEWS } from './tabsByRole.js';
 import { createHeldEffects, changedItemLabels } from './afterSave.js';
@@ -1160,6 +1161,7 @@ const COL = {
   task: ['Main Task', 'Task', 'main task'],
   status: ['Status', 'status'],
   pic: ['PIC', 'Owner', 'Assignee', 'pic'],
+  contributors: ['Contributors', 'contributors'],
   start: ['Start date', 'Start', 'start'],
   end: ['End date', 'End', 'end'],
   duration: ['Durations', 'Duration', 'duration'],
@@ -1205,6 +1207,8 @@ function normDate(v) {
   if (v == null || v === '') return null;
   if (v instanceof Date) return toISODate(v);
   if (typeof v === 'number') return toISODate(new Date(Math.round((v - 25569) * 86400 * 1000)));
+  const dayFirst = parseDayFirstDate(v); // DD/MM/YYYY text (template, VN habit) before the US-style Date parse
+  if (dayFirst) return dayFirst;
   const d = new Date(v); return isNaN(d) ? null : toISODate(d);
 }
 
@@ -1248,7 +1252,7 @@ async function parseExcelFile(file, dirIndex = null) {
       name: String(tName).trim(),
       status: normStatus(pickCol(r, COL.status)),
       pic: importPic(pickCol(r, COL.pic)),
-      contributors: [],
+      contributors: parseContributorsCell(pickCol(r, COL.contributors)).map(importPic),
       creditSharesMode: 'auto',
       start: normDate(pickCol(r, COL.start)),
       end: normDate(pickCol(r, COL.end)),
@@ -1292,6 +1296,15 @@ function projectToExcelBlob(project, { nameOf } = {}) {
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);
   XLSX.utils.book_append_sheet(wb, ws, 'MasterPlan');
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+// Import template (HOD 09/12): first sheet = the one Import reads (header only); then Guide,
+// Example, People (active directory), Lists (statuses, departments).
+function importTemplateBlob({ people, departments }) {
+  const wb = XLSX.utils.book_new();
+  for (const s of templateSheets({ people, departments })) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s.rows), s.name);
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
@@ -16043,7 +16056,8 @@ ${linkPreviewText(previews)}`,
             nameOf={meValue.nameOf} />
         )}
         {showImport && (
-          <ImportModal onClose={() => setShowImport(false)} onImport={handleFileImport} />
+          <ImportModal onClose={() => setShowImport(false)} onImport={handleFileImport}
+            onDownloadTemplate={() => downloadBlob(importTemplateBlob({ people: dirEntries, departments: defaultDepartments() }), 'AF-MPT_import_template.xlsx')} />
         )}
         {showSearch && (
           <SearchModal
@@ -17598,15 +17612,19 @@ function NewProjectModal({ projects = {}, projectIds = [], loading = false, onCl
   );
 }
 
-function ImportModal({ onClose, onImport }) {
+function ImportModal({ onClose, onImport, onDownloadTemplate }) {
   const inputRef = useRef(null);
   const [drag, setDrag] = useState(false);
   const pick = () => inputRef.current?.click();
   return (
     <Modal title="Import Excel / CSV" onClose={onClose} width={520}>
       <p style={{ margin: '0 0 14px', fontSize: 13, color: TOK.muted, lineHeight: 1.55 }}>
-        Upload an Excel (.xlsx) or CSV file using the CRP template columns: Project, Program Stream (PS), Work Stream, Main Task, Status, PIC, Start date, End date, Durations, Key Deliverables, Dependencies.
+        Creates a new project from an Excel (.xlsx) or CSV file: one row per task, with Project, Program Stream (PS), Work Stream, Main Task, Status, PIC, dates and more.
+        Download the template, fill its first sheet, then upload it here. An Export Excel file also imports.
       </p>
+      <div style={{ marginBottom: 14 }}>
+        <Btn size="sm" onClick={onDownloadTemplate}><Download size={11} /> Download template</Btn>
+      </div>
       <div onClick={pick}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
