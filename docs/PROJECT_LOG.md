@@ -66,6 +66,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 09/12/2026: Import: #117 template, #118 spec, #119 Owner import program vào project có sẵn — merged. PR 3 #120 (PM / Deputy / Coordinator gửi kế hoạch, Owner duyệt; **đổi rules** `importRequests`, test W14 xanh) chờ HOD publish rules rồi merge.
 - 09/12/2026: HOD duyệt hướng Import: PR 1 #117 nút Download template (+ cột Contributors, ngày DD/MM/YYYY); PR 2 Owner import program vào project có sẵn; PR 3 PM / Deputy / Coordinator gửi yêu cầu import, Owner duyệt (đổi rules), duyệt xong chốt baseline (không khóa cứng). Spec PR 2–3 đang viết.
 - 05/12/2026: PR #116 bộ rút kinh nghiệm UI/UX dùng lại cho app khác (`docs/playbooks/ui-ux-playbook/`: skill 12 quy tắc, playbook, checklist, theme + test tương phản). Chỉ tài liệu.
 - 05/12/2026: #114 (G, Archive) merged → **đợt 1 cấu hình vận hành xong trên production** (A–G, #106–#114). Không PR nào của C–G đổi rules. Còn: HOD chạy checklist A1–G8; đợt 2 (phạm vi báo cáo đầy đủ, Chat) sau onboard.
