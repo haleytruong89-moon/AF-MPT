@@ -1471,6 +1471,66 @@ service cloud.firestore {
         && v2WsData(wid, pid, wsId).get('leadUid', null) == a;
     }
 
+    // ─────── v2: import requests (spec 2026-12-09 §4) ───────
+    // A PM / Deputy of a program of the project (asProgramId) or a Coordinator (asProgramId null)
+    // sends file rows; nothing reaches the plan until the Owner approves (the Owner's client then
+    // writes the plan through the normal rules). Readable by the Owner and the submitter only.
+    function importReqKeysOk(d) {
+      return d.keys().hasOnly(['status', 'submittedByUid', 'submittedAt', 'asProgramId', 'fileName', 'note',
+          'rows', 'summary', 'decidedByUid', 'decidedAt', 'reason', 'result',
+          'version', 'updatedBy', 'updatedAt', 'workspaceId', 'projectId']);
+    }
+
+    // get(): workspace (isActiveMember / isWsOwner), members/{me}, project = 3.
+    function importReqCreateOk(wid, pid) {
+      let d = request.resource.data;
+      let p = v2Project(wid, pid);
+      return importReqKeysOk(d)
+        && d.get('status', null) == 'Pending'
+        && d.get('submittedByUid', null) == request.auth.uid
+        && d.get('submittedAt', null) == request.time
+        && d.get('rows', null) is list && d.rows.size() > 0 && d.rows.size() <= 500
+        && d.get('fileName', null) is string && d.fileName.size() <= 200
+        && (d.get('note', null) == null || (d.note is string && d.note.size() <= 1000))
+        && d.get('decidedByUid', null) == null && d.get('decidedAt', null) == null
+        && d.get('reason', null) == null && d.get('result', null) == null
+        && p.get('lifecycle', null) != 'closed' && p.get('archivedAt', null) == null
+        && ((d.get('asProgramId', null) is string && isActiveMember(wid) && projectMemberIn(p) && isPMIn(p, d.asProgramId))
+          || (d.get('asProgramId', null) == null && isCoordinatorIn(wid, p)));
+    }
+
+    function importReqUpdateOk(wid, pid) {
+      let ch = changedKeys();
+      let n = request.resource.data;
+      return importReqKeysOk(n)
+        && resource.data.get('status', null) == 'Pending'
+        && ((isWsOwner(wid)
+            && n.get('status', null) in ['Approved', 'Rejected']
+            && ch.hasOnly(['status', 'decidedByUid', 'decidedAt', 'reason', 'result', 'version', 'updatedBy', 'updatedAt'])
+            && n.get('decidedByUid', null) == request.auth.uid
+            && n.get('decidedAt', null) == request.time
+            && (n.get('reason', null) == null || (n.reason is string && n.reason.size() <= 1000))
+            && (n.status == 'Approved' || (n.get('reason', null) is string && n.reason.size() > 0)))
+          || (resource.data.get('submittedByUid', null) == request.auth.uid
+            && n.get('status', null) == 'Withdrawn'
+            && ch.hasOnly(['status', 'version', 'updatedBy', 'updatedAt'])));
+    }
+
+    match /workspaces/{wid}/projects/{pid}/importRequests/{reqId} {
+      // get(): workspace, project (+ members/{me} for the submitter list).
+      allow read: if isSmartOSC() && projectIsV2(wid, pid)
+        && (isWsOwner(wid) || resource.data.get('submittedByUid', null) == request.auth.uid);
+
+      allow create: if isSmartOSC() && projectIsV2(wid, pid) && pathFieldsOk(wid, pid)
+        && versionOnCreate() && stampedByMe() && importReqCreateOk(wid, pid);
+
+      allow update: if isSmartOSC() && projectIsV2(wid, pid) && pathFieldsOk(wid, pid)
+        && versionBumped() && stampedByMe() && importReqUpdateOk(wid, pid);
+
+      // Never deleted: Rejected / Withdrawn / Approved stay as the record.
+      allow delete: if false;
+    }
+
     match /workspaces/{wid}/projects/{pid}/approvals/{reqId} {
       // get(): 3.
       allow read: if projectIsV2(wid, pid) && canReadProject(wid, pid);

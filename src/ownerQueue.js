@@ -2,15 +2,18 @@
 // close    = v2 task Submitted with a close request (every request: the Owner may decide any)
 // deadline = task with a pending deadline change request (open tasks only)
 // raid     = RAID item waiting for activation (PendingApproval)
+// import   = import request (spec 2026-12-09 §4), from opts.importRequests
 import { workingDaysSince, escalationTargets, escalationDays } from './approvalsInbox.js';
+import { ownerImportItems } from './importRequests.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const CLOSED = new Set(['Completed', 'Dropped']);
 
 /** -> items sorted by waitingDays desc, then project name. */
-export function ownerQueue(projects, now = new Date()) {
+export function ownerQueue(projects, now = new Date(), { importRequests = [] } = {}) {
   const out = [];
   const list = Array.isArray(projects) ? projects : Object.values(projects || {});
+  out.push(...ownerImportItems(importRequests, Object.fromEntries(list.filter(Boolean).map((p) => [p.id, p])), now));
   const wait = (iso) => (iso ? workingDaysSince(iso, now) : 0);
   for (const project of list) {
     if (!project) continue;
@@ -37,4 +40,4 @@ export function ownerQueue(projects, now = new Date()) {
   return out.sort((a, b) => b.waitingDays - a.waitingDays || String(a.project.name || '').localeCompare(String(b.project.name || '')));
 }
 
-export const QUEUE_LABEL = { close: 'Close request', deadline: 'Deadline change', raid: 'RAID activation' };
+export const QUEUE_LABEL = { close: 'Close request', deadline: 'Deadline change', raid: 'RAID activation', import: 'Import request' };

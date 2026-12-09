@@ -28,9 +28,36 @@ Spec: `docs/superpowers/specs/2026-12-09-import-programs-design.md`. PR 1 (templ
 
 ## PR 3 — import request (rules change)
 
-Tasks, in order: rules `importRequests` + emulator tests (create by PM / Deputy / Coordinator, read
-Owner + submitter, update Owner decide / submitter withdraw, no delete, size and key limits) → shim
-read / write helpers → submitter "Import plan…" (reuses the PR 2 preview, read-only) + "Sent for
-approval" item → Owner "Waiting for you" item + approve (reuses `confirmImportPrograms` on the stored
-rows, PM choice for new programs) / reject with reason → Chat + Activity → check every end-date edit
-path appends `deadlineHistory` (baseline, spec D3). Detailed tasks written when PR 2 is merged.
+As built:
+- Rules `importRequests/{reqId}` (`firestore.rules`): create by PM / Deputy of `asProgramId` or a Coordinator
+  (`asProgramId` null), Pending, own uid, server time, 1–500 rows, allowed keys, project not closed / archived;
+  read Owner + submitter; update: Owner → Approved / Rejected (reason required on Rejected), submitter → Withdrawn,
+  only while Pending; no delete. Emulator tests `tests/rules/w14-import-requests.test.js` W14-1..8.
+- Shim: `submitImportRequestV2`, `listImportRequestsV2` (Owner: all; others: own), `updateImportRequestV2`
+  (transaction: still Pending at the read version).
+- Pure `src/importRequests.js` (`submitterRole`, `importRequestLabel`, `ownerImportItems`, `submitterImportItems`)
+  + `ownerQueue` kind `import`; tests IR-1..5.
+- UI: project ⋯ → "Import plan (Owner approves)…" (PM / Deputy / Coordinator) → same preview → note →
+  "Send to Owner for approval". My Work block "My import requests" (pending + decided 7 days, reason, Withdraw)
+  / Owner "Import requests waiting for you" + Portfolio "Waiting for you" (Import request, working days) → Review:
+  preview re-built on the project as it is now, "Make <submitter> PM of the new programs" (PM / Deputy
+  submitters), Approve and import (writes as PR 2, then marks Approved with counts) / Reject (reason).
+  Chat card on send / approve / reject when the project has a webhook. Activity `import_requested`,
+  `import_withdrawn`, `import_approved`, `import_rejected`.
+- Baseline (D3): every task end-date edit path (task panel, deadline approval, My Work approval) already
+  appends `deadlineHistory` (`logDeadlineChange` / approval entries), so "Original end" = the imported date. No code change.
+- Requests are read when My Work or Portfolio opens (1 read per open v2 project for the Owner; for others,
+  only projects where they are PM / Deputy / Coordinator).
+
+### Check
+
+| # | Who | Steps | Expected |
+|---|---|---|---|
+| IR1 | PM | Project ⋯ → Import plan (Owner approves)… → template → fill → choose | Preview as PR 2; button "Send to Owner for approval"; a note box |
+| IR2 | PM | Send | Toast; My Work "My import requests": Waiting for Owner approval; project plan unchanged |
+| IR3 | Member (no role) / another PM | Project ⋯ | Member: no menu item. Another PM: does not see the first PM's request |
+| IR4 | Owner | My Work and Portfolio | "Import requests waiting for you" / "Import request" row with working days → Review |
+| IR5 | Owner | Review → Reject without reason; with reason | Disabled; then PM sees Rejected + reason in My Work; Activity + Chat |
+| IR6 | PM → Owner | Send again → Owner Approve with "Make … PM" ticked | Tasks imported; the new program has the PM; PM sees Approved; Activity + Chat |
+| IR7 | PM | Withdraw a pending request | Gone from the Owner's list |
+| IR8 | Owner | Approve a request after a PM added the same task by hand | That task listed as skipped; the rest imported |

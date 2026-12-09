@@ -18,7 +18,7 @@ import Walkthrough from './components/Walkthrough/Walkthrough';
 import { useAuth } from './auth';
 import { useUserDirectory, useWorkspaceDirectory, saveConfigSection } from './data';
 import { buildDirectoryIndex, canonicalPerson, pickerPeople, personKey, personLabel, findMember, meKey, isMeFor } from './directory';
-import { validateWebhookUrl, buildTestText, postToChat, WEBHOOK_PREFIX, buildActionCard, getNotifyPref, setNotifyPref, buildNewActionCard, buildCloseSubmittedCard, buildCloseRejectedCard, buildCloseReassignedCard, buildBlockerCard } from './chatNotify';
+import { validateWebhookUrl, buildTestText, postToChat, WEBHOOK_PREFIX, buildActionCard, getNotifyPref, setNotifyPref, buildNewActionCard, buildCloseSubmittedCard, buildCloseRejectedCard, buildCloseReassignedCard, buildBlockerCard, buildImportRequestCard } from './chatNotify';
 import { transferCandidates, OWNER_WRITE_FLAG, transferLocked, TRANSFER_LOCKED_MESSAGE } from './ownership';
 import { UNKNOWN_PERSON, nextSaveState, hasUnsavedWork, setUnsavedWorkSignal, failedRestores, FORCE_WRITE_FLAG, bannerGroups, createKeyedQueue, loadFailures, saveChip, retryablePids, manualRetryPids, activityStateKey, isActivityKey, projectIdOfKey, shouldReloadOnFocus } from './persistence';
 import { mentionsMe } from './mentions.js';
@@ -48,6 +48,8 @@ import { meetingTaskLists, takeWithMore } from './meetingLists.js';
 import { extraTaskColumns, exportFileStem, estHoursCell, parseEstHours } from './excelColumns.js';
 import { templateSheets, parseContributorsCell, parseDayFirstDate } from './importTemplate.js';
 import { importPreview, applyImport, importSummary } from './importPrograms.js';
+import { submitterRole, importRequestLabel, ownerImportItems, submitterImportItems, IMPORT_MAX_ROWS } from './importRequests.js';
+import { ImportRequestsPanel } from './components/ImportRequestsPanel.jsx';
 import { ImportProgramsModal } from './components/ImportProgramsModal.jsx';
 import { clampPanelWidth, autoRows, isBriefingDismissed, dismissBriefing, lastSeenMyWork, markMyWorkSeenLocal, readPlanView, writePlanView, readScope, writeScope, readNavHidden, writeNavHidden } from './uiPrefs';
 import { uiTier, canSeeView, landingFor, isPlanView, PLAN_VIEWS } from './tabsByRole.js';
@@ -69,7 +71,7 @@ import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, 
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
 import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, functionChoices, functionOptionLabel, functionLabel, functionItemsFrom, setCurrentFunctionItems, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
-import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, addMembersV2, visibilityStateNow, setVisibilityV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
+import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, addMembersV2, submitImportRequestV2, listImportRequestsV2, updateImportRequestV2, visibilityStateNow, setVisibilityV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
 import { buildBackup, backupReadEstimate } from './backupFull.js';
 import { linkPreviewText, unlinkedCount } from './linkAssignments.js';
 import { restrictLockout, outsideMembers, lockoutByPerson, rollForwardAccess } from './visibilityCheck.js';
@@ -8679,21 +8681,21 @@ function StressSignals({ signals }) {
 }
 
 // W3-C3: everything waiting on the Owner (close requests, deadline changes, RAID activation).
-function ApprovalsStrip({ projects, onOpenItem }) {
-  const items = useMemo(() => ownerQueue(projects, new Date()), [projects]);
+function ApprovalsStrip({ projects, onOpenItem, importRequests = [] }) {
+  const items = useMemo(() => ownerQueue(projects, new Date(), { importRequests }), [projects, importRequests]);
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, 8);
-  const nameOf = (it) => (it.kind === 'raid' ? it.item.title : it.task.name) || '(untitled)';
+  const nameOf = (it) => (it.kind === 'import' ? importRequestLabel(it.request) : (it.kind === 'raid' ? it.item.title : it.task.name) || '(untitled)');
   return (
     <div style={{ background: TOK.surface, border: '1px solid ' + TOK.line, borderRadius: 8, padding: 14 }}>
       <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Waiting for you ({items.length})</div>
       {items.length === 0 && <div style={{ fontSize: 12.5, color: TOK.muted }}>Nothing is waiting for your approval.</div>}
       {shown.map((it, i) => (
-        <div key={`${it.kind}-${it.project.id}-${it.kind === 'raid' ? it.item.id : it.task.id}-${i}`}
+        <div key={`${it.kind}-${it.project.id}-${it.kind === 'import' ? it.request.id : it.kind === 'raid' ? it.item.id : it.task.id}-${i}`}
           style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderTop: i ? '1px solid ' + TOK.line : 'none' }}>
           <span style={{ fontSize: 11, fontWeight: 600, color: TOK.muted, minWidth: 110 }}>{QUEUE_LABEL[it.kind]}</span>
           <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: TOK.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {it.project.name} › {it.program.name} › {nameOf(it)}
+            {it.project.name}{it.program ? ` › ${it.program.name}` : ''} › {nameOf(it)}
           </span>
           <span style={{ fontSize: 11, color: it.waitingDays >= 3 ? TOK.overdueFg : TOK.muted, fontWeight: it.waitingDays >= 3 ? 600 : 400, whiteSpace: 'nowrap' }}>
             Waiting {it.waitingDays} working day{it.waitingDays === 1 ? '' : 's'}
@@ -8708,7 +8710,7 @@ function ApprovalsStrip({ projects, onOpenItem }) {
   );
 }
 
-function PortfolioView({ projects, onProjectClick, onOpenItem = null }) {
+function PortfolioView({ projects, onProjectClick, onOpenItem = null, importRequests = [] }) {
   const dirIndex = useContext(DirectoryIndexContext);
   const data = useMemo(() => computePortfolioMetrics(projects, {
     keyOf: (raw) => personKey(dirIndex, raw),
@@ -8722,7 +8724,7 @@ function PortfolioView({ projects, onProjectClick, onOpenItem = null }) {
         <div style={{ fontSize: 11, color: TOK.muted, marginTop: 2 }}>Workspace-owner view across all projects.</div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {onOpenItem && <ApprovalsStrip projects={projects} onOpenItem={onOpenItem} />}
+        {onOpenItem && <ApprovalsStrip projects={projects} importRequests={importRequests} onOpenItem={onOpenItem} />}
         <HealthHeatmap projectHealth={data.projectHealth} onProjectClick={onProjectClick} />
         <WorkloadDistribution workload={data.workload} />
         <PeakSeasonCalendar calendar={data.calendar} />
@@ -11953,7 +11955,7 @@ function MyWorkView({
   onApproveDeadline, onRejectDeadline,
   onMarkSeen, showToast,
   onNavigateRaid, dialogs = null,
-  allProjects = null, onRecordOpen = null, loadingClosed = false,
+  allProjects = null, onRecordOpen = null, loadingClosed = false, importPanel = null,
 }) {
   // P3-16: the App passes null handlers while "View as" is on; a write attempt toasts.
   const readOnlyWrite = () => { if (showToast) showToast(READ_ONLY_MESSAGE); return 'read-only'; };
@@ -12187,6 +12189,7 @@ function MyWorkView({
     <div style={{ flex: 1, overflow: 'auto', padding: 20, background: TOK.bg, fontFamily: FONT_STACK }}>
       {Header}
 
+      {importPanel}
       {approvals.needsMine.length > 0 && (
         <MyWorkSection icon={<Hourglass size={15} />} title="Needs my approval" count={approvals.needsMine.length} defaultOpen>
           {approvals.needsMine.map((it) => (
@@ -13503,6 +13506,8 @@ export default function App() {
   const [loadFailed, setLoadFailed] = useState([]);
   const [showImport, setShowImport] = useState(false);
   const [showImportPrograms, setShowImportPrograms] = useState(false); // spec 2026-12-09 §3 (Owner)
+  const [showImportRequest, setShowImportRequest] = useState(false); // §4 (PM / Deputy / Coordinator)
+  const [importReqs, setImportReqs] = useState([]); // §4: loaded import requests (Owner: all; others: own)
   const [showNewProject, setShowNewProject] = useState(false);
   const [scopeProgramId, setScopeProgramId] = useState(null);
   // v30 RAID Phase 3 — When navigating to the RAID tab from another view
@@ -15507,27 +15512,119 @@ ${linkPreviewText(previews)}`,
     const ppl = importPeople(project.id, pv.people);
     return { ...pv, rows, fileName: file.name, newMembers: ppl.addNames, notSignedIn: ppl.notSignedIn };
   };
-  const confirmImportPrograms = async (pv) => {
-    const pid = project.id;
+  // Writes an import into pid (Owner): re-check on the latest tree, add new members, save now.
+  // -> { ok, counts, newProgramIds } (ok false: nothing imported, the reason was shown).
+  const runImport = async (pid, rows, sourceText) => {
     await flushProjectSave(pid);
     const latest = projectsRef.current[pid];
-    if (!latest) return false;
+    if (!latest) return { ok: false };
     // Re-check on the latest state: the plan may have changed since the preview.
-    const again = importPreview(latest, pv.rows, importOptsFor(latest));
+    const again = importPreview(latest, rows, importOptsFor(latest));
     if (again.errors.length) {
-      await dialogs.alert({ title: 'Import stopped', message: 'The project changed since the preview. Choose the file again.\n' + again.errors.slice(0, 5).map((e) => (e.row ? `Row ${e.row}: ` : '') + e.message).join('\n') });
-      return false;
+      await dialogs.alert({ title: 'Import stopped', message: 'The project changed since the preview; nothing was imported.\n' + again.errors.slice(0, 5).map((e) => (e.row ? `Row ${e.row}: ` : '') + e.message).join('\n') });
+      return { ok: false };
     }
     const ppl = importPeople(pid, again.people);
     if (ppl.add.length) {
       const st = await addMembersV2(pid, ppl.add);
-      if (st !== 'ok') { showToast('Could not add the new people as project members. Nothing was imported.'); return false; }
+      if (st !== 'ok') { showToast('Could not add the new people as project members. Nothing was imported.'); return { ok: false }; }
       logActivityForProject(pid, { type: 'members_added', description: `Members added by import: ${ppl.addNames.join(', ')}` });
     }
+    const before = new Set((latest.programs || []).map((p) => p.id));
     const next = applyImport(latest, again, { newId: uid, parseRefs: (raw) => parseReferencesCell(raw, author) });
     updateProject(next);
-    logActivityForProject(pid, { type: 'programs_imported', description: `Imported from "${pv.fileName}": ${importSummary(again.counts)}` });
-    showToast(`Imported ${again.counts.tasks} task${again.counts.tasks === 1 ? '' : 's'}. Watch the save chip until it says Saved.`);
+    const status = await flushProjectSave(pid);
+    if (status && status !== 'ok') { showToast('The import was not saved (see the save chip). Nothing was marked as imported.'); return { ok: false }; }
+    logActivityForProject(pid, { type: 'programs_imported', description: `Imported ${sourceText}: ${importSummary(again.counts)}` });
+    return { ok: true, counts: again.counts, newProgramIds: (next.programs || []).map((p) => p.id).filter((id) => !before.has(id)) };
+  };
+  const confirmImportPrograms = async (pv) => {
+    const r = await runImport(project.id, pv.rows, `from "${pv.fileName}"`);
+    if (r.ok) showToast(`Imported ${r.counts.tasks} task${r.counts.tasks === 1 ? '' : 's'}.`);
+    return r.ok;
+  };
+
+  // Import requests (spec 2026-12-09 §4): PM / Deputy / Coordinator send, the Owner decides.
+  const myUid = authUser?.uid || null;
+  const importRoleFor = (pid) => submitterRole(myUid, rolesNowFor(pid));
+  const loadImportRequests = useCallback(async () => {
+    if (!myUid || impersonatingAs) return;
+    const pids = Object.values(projectsRef.current || {})
+      .filter((p) => p?.__v2 && !isClosedProject(p) && !isArchivedProject(p))
+      .filter((p) => isOwner || submitterRole(myUid, rolesNowFor(p.id)).ok)
+      .map((p) => p.id);
+    const lists = await Promise.all(pids.map((pid) => listImportRequestsV2(pid, isOwner)));
+    setImportReqs(lists.flatMap((l) => l || []));
+  }, [myUid, isOwner, impersonatingAs, rolesNowFor]);
+  const loadedIdsKey = Object.keys(projects || {}).sort().join(',');
+  useEffect(() => { if (view === 'my-work' || view === 'portfolio') loadImportRequests(); }, [view, loadedIdsKey, loadImportRequests]);
+  const chatImport = (p, topLabel, text) => {
+    if (!p?.googleChatWebhook) return;
+    postToChat(p.googleChatWebhook, buildImportRequestCard({ projectName: p.name, topLabel, text, url: window.location.origin }))
+      .then((r) => { if (!r.ok) showToastRef.current(`Chat notify failed: ${r.status} ${r.statusText}`); });
+  };
+  const sendImportRequest = async (pv, { note }) => {
+    const pid = project.id;
+    const role = importRoleFor(pid);
+    if (!role.ok) { showToast('Only a PM, Deputy or Coordinator of this project can send a plan.'); return false; }
+    const rows = pv.rows.filter((r) => r.task != null && String(r.task).trim() !== '');
+    if (rows.length > IMPORT_MAX_ROWS) { showToast(`At most ${IMPORT_MAX_ROWS} tasks per request: split the file.`); return false; }
+    const res = await submitImportRequestV2(pid, { asProgramId: role.asProgramId, fileName: pv.fileName, note, rows, summary: pv.counts });
+    if (res.status !== 'ok') { showToast(res.status === 'denied' ? 'Not allowed to send a plan for this project.' : 'Could not send the plan. Check your connection and try again.'); return false; }
+    logActivityForProject(pid, { type: 'import_requested', description: `Sent a plan for approval: ${importRequestLabel({ fileName: pv.fileName, summary: pv.counts })}` });
+    chatImport(project, '📥 PLAN SENT FOR APPROVAL', `${author} sent ${importRequestLabel({ fileName: pv.fileName, summary: pv.counts })} for Owner approval`);
+    showToast('Sent to the Owner. You will see the decision in My Work.');
+    loadImportRequests();
+    return true;
+  };
+  const withdrawImportRequest = async (r) => {
+    const ok = await dialogs.confirm({ title: 'Withdraw this plan?', message: `Withdraw ${importRequestLabel(r)}? The Owner will no longer see it.`, okLabel: 'Withdraw' });
+    if (!ok) return;
+    const st = await updateImportRequestV2(r.projectId, r.id, r.version, { status: 'Withdrawn' });
+    if (st === 'changed') showToast('The Owner already decided this request.');
+    else if (st !== 'ok') showToast('Could not withdraw. Try again.');
+    else logActivityForProject(r.projectId, { type: 'import_withdrawn', description: `Withdrew ${importRequestLabel(r)}` });
+    loadImportRequests();
+  };
+  const [importReview, setImportReview] = useState(null); // { item, pv }
+  const openImportReview = async (item) => {
+    const p = projectsRef.current[item.project.id];
+    if (!p) return;
+    const pv = importPreview(p, item.request.rows, importOptsFor(p));
+    const ppl = importPeople(p.id, pv.people);
+    setImportReview({ item, pv: { ...pv, rows: item.request.rows, fileName: item.request.fileName, newMembers: ppl.addNames, notSignedIn: ppl.notSignedIn } });
+  };
+  const approveImportRequest = async (pv, { makePm }) => {
+    const { item } = importReview;
+    const pid = item.project.id, r = item.request;
+    const submitter = meValue.nameOf(r.submittedByUid) || 'the submitter';
+    const res = await runImport(pid, r.rows, `from ${submitter}'s request "${r.fileName}"`);
+    if (!res.ok) return false;
+    const st = await updateImportRequestV2(pid, r.id, r.version, { status: 'Approved', reason: null, result: { ...res.counts } });
+    if (st !== 'ok') showToast('Imported, but the request could not be marked Approved. Reject or ignore it; do not approve it again.');
+    if (makePm && r.asProgramId) {
+      for (const programId of res.newProgramIds) {
+        const rs = await changeRoleV2(pid, { kind: 'pm', programId, fromUid: null, toUid: r.submittedByUid });
+        if (rs === 'ok' || rs?.status === 'ok') logActivityForProject(pid, { type: 'role_changed', description: `PM of imported program: ${submitter}`, before: null, after: r.submittedByUid, programId });
+      }
+      refreshV2Roles(pid);
+    }
+    logActivityForProject(pid, { type: 'import_approved', description: `Approved ${submitter}'s plan: ${importSummary(res.counts)}` });
+    chatImport(projectsRef.current[pid], '✅ PLAN APPROVED', `${author} approved ${submitter}'s plan ${r.fileName}: ${importSummary(res.counts)}`);
+    showToast(`Approved and imported ${res.counts.tasks} task${res.counts.tasks === 1 ? '' : 's'}.`);
+    loadImportRequests();
+    return true;
+  };
+  const rejectImportRequest = async (reason) => {
+    const { item } = importReview;
+    const pid = item.project.id, r = item.request;
+    const st = await updateImportRequestV2(pid, r.id, r.version, { status: 'Rejected', reason, result: null });
+    if (st === 'changed') { showToast('This request was already decided or withdrawn.'); loadImportRequests(); return true; }
+    if (st !== 'ok') { showToast('Could not reject. Try again.'); return false; }
+    const submitter = meValue.nameOf(r.submittedByUid) || 'the submitter';
+    logActivityForProject(pid, { type: 'import_rejected', description: `Rejected ${submitter}'s plan "${r.fileName}": ${reason}` });
+    chatImport(projectsRef.current[pid], '↩️ PLAN REJECTED', `${author} rejected ${submitter}'s plan ${r.fileName}: ${reason}`);
+    loadImportRequests();
     return true;
   };
 
@@ -15832,6 +15929,12 @@ ${linkPreviewText(previews)}`,
             <ErrorBoundary>
               {view === 'my-work' && (
                 <MyWorkView
+                  importPanel={impersonatingAs ? null : (
+                    <ImportRequestsPanel ownerItems={isOwner ? ownerImportItems(importReqs, projects) : null}
+                      mine={isOwner ? [] : submitterImportItems(importReqs, myUid)}
+                      nameOfProject={(id) => projects[id]?.name || meta?.names?.[id] || id}
+                      onReview={openImportReview} onWithdraw={withdrawImportRequest} />
+                  )}
                   projects={myWorkProjects}
                   allProjects={projects}
                   onRecordOpen={openMyRecord}
@@ -15938,9 +16041,10 @@ ${linkPreviewText(previews)}`,
                 </div>
               )}
               {view === 'portfolio' && isOwner && !holdAll && (
-                <PortfolioView projects={trackedProjects}
+                <PortfolioView projects={trackedProjects} importRequests={importReqs}
                   onProjectClick={(pid) => { switchProject(pid); setView(readPlanView()); }}
                   onOpenItem={impersonatingAs ? null : (it) => {
+                    if (it.kind === 'import') { openImportReview(it); return; }
                     switchProject(it.project.id);
                     setScopeProgramId(it.program.id);
                     if (it.kind === 'raid') { setView('raid'); return; }
@@ -16097,6 +16201,9 @@ ${linkPreviewText(previews)}`,
               ...(isOwner && !impersonatingAs && project?.__v2 && !isClosedProject(project) && !isArchivedProject(project) ? [
                 { label: 'Import programs…', icon: <FileUp size={13} />, onClick: () => setShowImportPrograms(true) },
               ] : []),
+              ...(!isOwner && !impersonatingAs && project?.__v2 && !isClosedProject(project) && !isArchivedProject(project) && importRoleFor(project.id).ok ? [
+                { label: 'Import plan (Owner approves)…', icon: <FileUp size={13} />, onClick: () => setShowImportRequest(true) },
+              ] : []),
               ...(isOwner && project?.__v2 && projectKind(project) === 'operation' && !isClosedProject(project) ? [
                 { label: 'Recurring tasks…', icon: <RefreshCw size={13} />, onClick: () => setShowRecurring(true) },
               ] : []),
@@ -16139,6 +16246,16 @@ ${linkPreviewText(previews)}`,
         {showImportPrograms && project && (
           <ImportProgramsModal projectName={project.name} onDownloadTemplate={downloadImportTemplate}
             onPreview={previewImportPrograms} onConfirm={confirmImportPrograms} onClose={() => setShowImportPrograms(false)} />
+        )}
+        {showImportRequest && project && (
+          <ImportProgramsModal mode="request" projectName={project.name} onDownloadTemplate={downloadImportTemplate}
+            onPreview={previewImportPrograms} onConfirm={sendImportRequest} onClose={() => setShowImportRequest(false)} />
+        )}
+        {importReview && (
+          <ImportProgramsModal mode="review" projectName={importReview.item.project.name} initialPreview={importReview.pv}
+            request={{ submitterName: meValue.nameOf(importReview.item.request.submittedByUid) || 'Someone', note: importReview.item.request.note, submittedAt: importReview.item.request.submittedAt }}
+            pmName={importReview.item.request.asProgramId ? (meValue.nameOf(importReview.item.request.submittedByUid) || null) : null}
+            onConfirm={approveImportRequest} onReject={rejectImportRequest} onClose={() => setImportReview(null)} />
         )}
         {showSearch && (
           <SearchModal
