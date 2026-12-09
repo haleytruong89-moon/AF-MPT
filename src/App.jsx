@@ -47,6 +47,8 @@ import { planActivityAppend } from './activityLog';
 import { meetingTaskLists, takeWithMore } from './meetingLists.js';
 import { extraTaskColumns, exportFileStem, estHoursCell, parseEstHours } from './excelColumns.js';
 import { templateSheets, parseContributorsCell, parseDayFirstDate } from './importTemplate.js';
+import { importPreview, applyImport, importSummary } from './importPrograms.js';
+import { ImportProgramsModal } from './components/ImportProgramsModal.jsx';
 import { clampPanelWidth, autoRows, isBriefingDismissed, dismissBriefing, lastSeenMyWork, markMyWorkSeenLocal, readPlanView, writePlanView, readScope, writeScope, readNavHidden, writeNavHidden } from './uiPrefs';
 import { uiTier, canSeeView, landingFor, isPlanView, PLAN_VIEWS } from './tabsByRole.js';
 import { createHeldEffects, changedItemLabels } from './afterSave.js';
@@ -1268,6 +1270,27 @@ async function parseExcelFile(file, dirIndex = null) {
   }
   if (!project.programs.length) throw new Error('No valid task rows found.');
   return project;
+}
+
+// Import programs (spec 2026-12-09 §3): the first sheet as normalized rows (row = Excel row number).
+// People are resolved later by importPrograms.importPreview.
+async function readImportRows(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: null });
+  const raw = (v) => (v == null ? '' : v instanceof Date ? toISODate(v) : String(v).trim());
+  return rows.map((r, i) => {
+    const start = pickCol(r, COL.start), end = pickCol(r, COL.end), dur = pickCol(r, COL.duration);
+    return {
+      row: i + 2,
+      program: pickCol(r, COL.program), workstream: pickCol(r, COL.workstream), task: pickCol(r, COL.task),
+      status: pickCol(r, COL.status), pic: pickCol(r, COL.pic), contributors: parseContributorsCell(pickCol(r, COL.contributors)),
+      start: normDate(start), end: normDate(end), startRaw: raw(start), endRaw: raw(end),
+      duration: dur == null || dur === '' || isNaN(Number(dur)) ? null : Number(dur),
+      estHours: parseEstHours(pickCol(r, COL.estHours)),
+      deliverables: pickCol(r, COL.deliverables), dependencies: pickCol(r, COL.dependencies), references: pickCol(r, COL.references),
+    };
+  });
 }
 
 // Audit 25/11 PM-24: extra columns after the import-template ones (src/excelColumns.js).
@@ -13479,6 +13502,7 @@ export default function App() {
   const [activityLoadedId, setActivityLoadedId] = useState(null);
   const [loadFailed, setLoadFailed] = useState([]);
   const [showImport, setShowImport] = useState(false);
+  const [showImportPrograms, setShowImportPrograms] = useState(false); // spec 2026-12-09 §3 (Owner)
   const [showNewProject, setShowNewProject] = useState(false);
   const [scopeProgramId, setScopeProgramId] = useState(null);
   // v30 RAID Phase 3 — When navigating to the RAID tab from another view
@@ -15457,6 +15481,56 @@ ${linkPreviewText(previews)}`,
     }
   };
 
+  // Import programs into the open project (spec 2026-12-09 §3). Owner, v2, not closed / archived.
+  const downloadImportTemplate = () => downloadBlob(importTemplateBlob({ people: dirEntries, departments: defaultDepartments() }), 'AF-MPT_import_template.xlsx');
+  const importOptsFor = (tree) => ({
+    resolvePerson: (raw) => (dirIndex ? canonicalPerson(dirIndex, raw) : { known: false, name: String(raw).trim() }),
+    groups: [...(tree.contributorRegistry || []).map((g) => (typeof g === 'string' ? g : g?.name || '')), ...defaultDepartments()],
+  });
+  // People ids (emails) -> { add: uids not yet members, addNames, notSignedIn: names without a uid }.
+  const importPeople = (pid, ids) => {
+    const byEmail = new Map((dirEntries || []).map((e) => [String(e.email || '').toLowerCase(), e]));
+    const members = new Set(v2MemberUidsNow(pid) || []);
+    const add = [], addNames = [], notSignedIn = [];
+    for (const id of ids) {
+      const e = byEmail.get(id);
+      if (!e?.uid) notSignedIn.push(e?.displayName || id);
+      else if (!members.has(e.uid)) { add.push(e.uid); addNames.push(e.displayName || id); }
+    }
+    return { add, addNames, notSignedIn };
+  };
+  const previewImportPrograms = async (file) => {
+    if (!dirIndex) throw new Error('The People directory is not loaded yet. Try again in a moment.');
+    const rows = await readImportRows(file);
+    const latest = projectsRef.current[project.id];
+    const pv = importPreview(latest, rows, importOptsFor(latest));
+    const ppl = importPeople(project.id, pv.people);
+    return { ...pv, rows, fileName: file.name, newMembers: ppl.addNames, notSignedIn: ppl.notSignedIn };
+  };
+  const confirmImportPrograms = async (pv) => {
+    const pid = project.id;
+    await flushProjectSave(pid);
+    const latest = projectsRef.current[pid];
+    if (!latest) return false;
+    // Re-check on the latest state: the plan may have changed since the preview.
+    const again = importPreview(latest, pv.rows, importOptsFor(latest));
+    if (again.errors.length) {
+      await dialogs.alert({ title: 'Import stopped', message: 'The project changed since the preview. Choose the file again.\n' + again.errors.slice(0, 5).map((e) => (e.row ? `Row ${e.row}: ` : '') + e.message).join('\n') });
+      return false;
+    }
+    const ppl = importPeople(pid, again.people);
+    if (ppl.add.length) {
+      const st = await addMembersV2(pid, ppl.add);
+      if (st !== 'ok') { showToast('Could not add the new people as project members. Nothing was imported.'); return false; }
+      logActivityForProject(pid, { type: 'members_added', description: `Members added by import: ${ppl.addNames.join(', ')}` });
+    }
+    const next = applyImport(latest, again, { newId: uid, parseRefs: (raw) => parseReferencesCell(raw, author) });
+    updateProject(next);
+    logActivityForProject(pid, { type: 'programs_imported', description: `Imported from "${pv.fileName}": ${importSummary(again.counts)}` });
+    showToast(`Imported ${again.counts.tasks} task${again.counts.tasks === 1 ? '' : 's'}. Watch the save chip until it says Saved.`);
+    return true;
+  };
+
   // Audit 25/11 PM-24: the scope chosen in the project; All projects asks for a project first.
   const exportExcel = () => {
     if (!project || isAllProjectsMode) { showToast('Choose a project first'); return; }
@@ -16020,6 +16094,9 @@ ${linkPreviewText(previews)}`,
                 { separator: true },
                 { label: 'Project settings…', icon: <Edit2 size={13} />, onClick: () => setShowProjectSettings(true) },
               ] : []),
+              ...(isOwner && !impersonatingAs && project?.__v2 && !isClosedProject(project) && !isArchivedProject(project) ? [
+                { label: 'Import programs…', icon: <FileUp size={13} />, onClick: () => setShowImportPrograms(true) },
+              ] : []),
               ...(isOwner && project?.__v2 && projectKind(project) === 'operation' && !isClosedProject(project) ? [
                 { label: 'Recurring tasks…', icon: <RefreshCw size={13} />, onClick: () => setShowRecurring(true) },
               ] : []),
@@ -16057,7 +16134,11 @@ ${linkPreviewText(previews)}`,
         )}
         {showImport && (
           <ImportModal onClose={() => setShowImport(false)} onImport={handleFileImport}
-            onDownloadTemplate={() => downloadBlob(importTemplateBlob({ people: dirEntries, departments: defaultDepartments() }), 'AF-MPT_import_template.xlsx')} />
+            onDownloadTemplate={downloadImportTemplate} />
+        )}
+        {showImportPrograms && project && (
+          <ImportProgramsModal projectName={project.name} onDownloadTemplate={downloadImportTemplate}
+            onPreview={previewImportPrograms} onConfirm={confirmImportPrograms} onClose={() => setShowImportPrograms(false)} />
         )}
         {showSearch && (
           <SearchModal
