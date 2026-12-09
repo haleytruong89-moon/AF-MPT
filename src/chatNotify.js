@@ -235,6 +235,18 @@ export function buildCloseSubmittedCard(ctx) {
 /** HOD 25/11 Q4: card for a new blocker on a task.
  *  @param ctx { projectName, taskName, authorName, text, taskUrl }
  */
+/** Import requests (spec 2026-12-09 §4): submitted / approved / rejected.
+ *  @param ctx { projectName, topLabel, text, url } */
+export function buildImportRequestCard(ctx) {
+  const { projectName, topLabel, text, url } = ctx;
+  const widgets = [
+    { decoratedText: { topLabel, text: escapeChatText(text), wrapText: true, startIcon: { knownIcon: 'DESCRIPTION' } } },
+    { divider: {} },
+    closeCardFooter(projectName, url),
+  ];
+  return { cardsV2: [{ cardId: `import-${Date.now()}`, card: { sections: [{ widgets }] } }] };
+}
+
 export function buildBlockerCard(ctx) {
   const { projectName, taskName, authorName, text, taskUrl } = ctx;
   const widgets = [

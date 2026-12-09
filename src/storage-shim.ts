@@ -440,6 +440,89 @@ export async function setVisibilityV2(
   });
 }
 
+/* ─────── Import requests (spec 2026-12-09 §4) ─────── */
+const IMPORT_REQ_COL = (pid: string) => collection(db, 'workspaces', WORKSPACE, 'projects', pid, 'importRequests');
+const isoOf = (v: unknown): string | null => {
+  const t = v as { toDate?: () => Date } | null;
+  return t && typeof t.toDate === 'function' ? t.toDate().toISOString() : typeof v === 'string' ? v : null;
+};
+const errCode = (e: unknown) => ((e as { code?: string })?.code === 'permission-denied' ? 'denied' as const : 'error' as const);
+
+export type ImportRequest = {
+  id: string; projectId: string; status: string; submittedByUid: string; submittedAt: string | null;
+  asProgramId: string | null; fileName: string; note: string | null; rows: Record<string, unknown>[];
+  summary: Record<string, number> | null; decidedByUid: string | null; decidedAt: string | null;
+  reason: string | null; result: Record<string, unknown> | null; version: number;
+};
+
+function importRequestFrom(pid: string, id: string, d: Record<string, unknown>): ImportRequest {
+  return {
+    id, projectId: pid, status: String(d.status || ''), submittedByUid: String(d.submittedByUid || ''),
+    submittedAt: isoOf(d.submittedAt), asProgramId: (d.asProgramId as string) ?? null, fileName: String(d.fileName || ''),
+    note: (d.note as string) ?? null, rows: Array.isArray(d.rows) ? (d.rows as Record<string, unknown>[]) : [],
+    summary: (d.summary as Record<string, number>) ?? null, decidedByUid: (d.decidedByUid as string) ?? null,
+    decidedAt: isoOf(d.decidedAt), reason: (d.reason as string) ?? null, result: (d.result as Record<string, unknown>) ?? null,
+    version: Number(d.version || 0),
+  };
+}
+
+/** PM / Deputy (asProgramId) or Coordinator (null) sends file rows to the Owner. */
+export async function submitImportRequestV2(pid: string, data: {
+  asProgramId: string | null; fileName: string; note: string | null; rows: unknown[]; summary: Record<string, number>;
+}): Promise<{ status: 'ok' | 'denied' | 'error'; id?: string }> {
+  const user = await getUser();
+  try {
+    const ref = doc(IMPORT_REQ_COL(pid));
+    await setDoc(ref, {
+      status: 'Pending', submittedByUid: user.uid, submittedAt: serverTimestamp(), asProgramId: data.asProgramId,
+      fileName: String(data.fileName).slice(0, 200), note: data.note ? String(data.note).slice(0, 1000) : null,
+      rows: JSON.parse(JSON.stringify(data.rows)), summary: data.summary,
+      decidedByUid: null, decidedAt: null, reason: null, result: null,
+      version: 1, updatedBy: user.uid, updatedAt: serverTimestamp(), workspaceId: WORKSPACE, projectId: pid,
+    });
+    return { status: 'ok', id: ref.id };
+  } catch (e) {
+    console.warn('[storage] import request failed:', pid, e);
+    return { status: errCode(e) };
+  }
+}
+
+/** Owner: every request of the project; others: their own. null = read failed. */
+export async function listImportRequestsV2(pid: string, owner: boolean): Promise<ImportRequest[] | null> {
+  const user = await getUser();
+  try {
+    const q = owner ? IMPORT_REQ_COL(pid) : query(IMPORT_REQ_COL(pid), where('submittedByUid', '==', user.uid));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => importRequestFrom(pid, d.id, d.data()));
+  } catch (e) {
+    console.warn('[storage] import requests read failed:', pid, e);
+    return null;
+  }
+}
+
+/** Owner decides, or the submitter withdraws; refused ('changed') unless still Pending at the read version. */
+export async function updateImportRequestV2(pid: string, id: string, expectVersion: number, patch: {
+  status: 'Approved' | 'Rejected' | 'Withdrawn'; reason?: string | null; result?: Record<string, unknown> | null;
+}): Promise<'ok' | 'changed' | 'denied' | 'error'> {
+  const user = await getUser();
+  const ref = doc(IMPORT_REQ_COL(pid), id);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const d = snap.exists() ? snap.data() : null;
+      if (!d || d.status !== 'Pending' || Number(d.version || 0) !== expectVersion) return 'changed' as const;
+      const decided = patch.status === 'Withdrawn' ? {} : {
+        decidedByUid: user.uid, decidedAt: serverTimestamp(), reason: patch.reason ?? null, result: patch.result ?? null,
+      };
+      tx.update(ref, { status: patch.status, ...decided, version: expectVersion + 1, updatedBy: user.uid, updatedAt: serverTimestamp() });
+      return 'ok' as const;
+    });
+  } catch (e) {
+    console.warn('[storage] import request update failed:', pid, id, e);
+    return errCode(e);
+  }
+}
+
 export async function removeMemberV2(pid: string, uid: string): Promise<'ok' | 'denied' | 'error'> {
   await getUser();
   bumpWriteEpoch(pid);
