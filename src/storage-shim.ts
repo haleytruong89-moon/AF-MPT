@@ -610,17 +610,28 @@ const applyV2Written = applyWritten as unknown as (loaded: V2Loaded, written: un
 // plan is split into chunks, W1). The cache is refreshed from whatever committed (a later
 // batch / chunk may fail after earlier ones landed); on conflict / denied the rest stays
 // stale until reload.
+// HOD 11/12/2026 (B): task ids the Owner chose to delete (created by mistake), per project.
+// Kept until a save of that project succeeds; the planner deletes one only when the
+// stored task is unused, and only for an Owner.
+const purgeAllowed = new Map<string, Set<string>>();
+export function allowTaskPurge(pid: string, ids: string[]): void {
+  const set = purgeAllowed.get(pid) || new Set<string>();
+  for (const id of ids) set.add(id);
+  purgeAllowed.set(pid, set);
+}
+
 async function saveV2Project(key: string, value: string, pid: string, loaded: V2Loaded, user: UserProfile) {
   bumpWriteEpoch(pid);
   const parsed = JSON.parse(value) as Record<string, unknown>;
   const { [FORCE_WRITE_FLAG]: _force, ...tree } = parsed;
   void _force;
   const [isOwner, dir] = await Promise.all([isOwnerNow(user), directoryForPlan()]);
-  let plan = planV2(loaded, tree, { uid: user.uid, wid: WORKSPACE, pid, isOwner, ...dir });
+  const purgeTaskIds = [...(purgeAllowed.get(pid) || [])];
+  let plan = planV2(loaded, tree, { uid: user.uid, wid: WORKSPACE, pid, isOwner, purgeTaskIds, ...dir });
   if (plan.refused === 'unknown-person') {
     // W3: the cache may be stale (someone just added the person): reload it and plan once more.
     invalidatePlanDirectory();
-    plan = planV2(loaded, tree, { uid: user.uid, wid: WORKSPACE, pid, isOwner, ...(await directoryForPlan()) });
+    plan = planV2(loaded, tree, { uid: user.uid, wid: WORKSPACE, pid, isOwner, purgeTaskIds, ...(await directoryForPlan()) });
   }
   if (plan.refused) {
     console.warn('[storage] v2 save refused by the planner:', pid, plan.refused);
@@ -637,7 +648,10 @@ async function saveV2Project(key: string, value: string, pid: string, loaded: V2
     { db, wid: WORKSPACE, pid, uid: user.uid, plan },
   );
   if (r.written.length || r.metaWritten) applyV2Written(loaded, r.written, r.metaWritten ? (r.metaPatch ?? plan.metaPatch) : null);
-  if (r.status === 'ok') return { key, value, shared: true };
+  if (r.status === 'ok') {
+    for (const id of purgeTaskIds) purgeAllowed.get(pid)?.delete(id);
+    return { key, value, shared: true };
+  }
   console.warn('[storage] v2 save not completed:', pid, r.status, 'batch', r.failedBatch, r.error || '');
   // W2: a project-level field changed meanwhile gets its own banner copy.
   const error = r.status === 'conflict' && (r as { reason?: string }).reason === 'meta' ? 'conflict-meta' : r.status;

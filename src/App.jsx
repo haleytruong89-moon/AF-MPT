@@ -71,7 +71,7 @@ import { closeEventsFor, managerLevel, canEditCreditSplit, canEditCreditFields, 
 import { planReplace, applyReplace, planIsEmpty } from './replacePerson.js';
 import { creditEnabled, currentYearVN, projectKind, settingsKindPatch, isValidYear, functionChoices, functionOptionLabel, functionLabel, functionItemsFrom, setCurrentFunctionItems, bootIds, needsAllProjects } from './workStructure.js';
 import { closeIntentFor, runCloseFlow, chokeMessage, replanMessage, isCloseOutcome, replaceTask, closeRollbackTask, directoryByUid, READ_ONLY_MESSAGE, MANUAL_SPLIT_MESSAGE } from './closeWiring';
-import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, addMembersV2, submitImportRequestV2, listImportRequestsV2, updateImportRequestV2, visibilityStateNow, setVisibilityV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras } from './storage-shim';
+import { v2RolesNow, v2SavedTree, v2MemberUidsNow, changeRoleV2, changeCoordinatorV2, rememberCurrentProject, invalidatePlanDirectory, createProjectV2, peekProject, addMemberV2, addMembersV2, submitImportRequestV2, listImportRequestsV2, updateImportRequestV2, visibilityStateNow, setVisibilityV2, removeMemberV2, startUsageCounter, loadUsageDays, linkAssignmentsPreview, linkAssignmentsApply, countActivityV2, loadActivityAllV2, collectBackupExtras, allowTaskPurge } from './storage-shim';
 import { buildBackup, backupReadEstimate } from './backupFull.js';
 import { linkPreviewText, unlinkedCount } from './linkAssignments.js';
 import { restrictLockout, outsideMembers, lockoutByPerson, rollForwardAccess } from './visibilityCheck.js';
@@ -96,6 +96,7 @@ import { approvalBuckets } from './approvalsInbox.js';
 // Wave 1 PR-E: role-aware UI (dates, hidden controls, role chip).
 import { datesWithinWs, canEditTaskDates, uiCaps, myRoleSummary, canEditRaid, canEditDecision, canDeleteRaidOrDecision, actionDeleteMode, isWorkspaceOwner, canDropMove, actionTaskOptions, canCreateAction, actionEditMode, canTickStep, taskPanelCaps, dropRefusalReason, dragHint, unlinkedAssignment, unlinkedContribution, UNLINKED_HINT, raidUpdaterNote, decisionUpdaterNote, isCoordinator } from './roleUi.js';
 import { findProgram, findWorkstream } from './treeLatest.js';
+import { purgePreview, purgeBlockedMessage } from './purgeGuards.js';
 import { projectForRestore } from './backupStrip.js';
 import { taskCountUnder, deleteBlockMessage, splitRestoreByV2, V2_RESTORE_MESSAGE, activityToRestore, restorePreview, restoreScriptHint } from './treeGuards.js';
 import { personHoldings, holdingsText } from './holdings.js';
@@ -1710,6 +1711,7 @@ function DialogHost({ dialog, close }) {
         <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.5, color: TOK.ink, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{dialog.message}</p>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <Btn onClick={() => close(false)}>Cancel</Btn>
+          {dialog.altLabel && <Btn onClick={() => close('alt')}>{dialog.altLabel}</Btn>}
           <Btn variant={dialog.danger ? 'danger' : 'primary'} onClick={() => close(true)}>{dialog.okLabel || 'Confirm'}</Btn>
         </div>
       </Modal>
@@ -6442,6 +6444,51 @@ function buildMindTree(project, collapsed) {
   return mk(project, 'project', programs);
 }
 
+// Delete a program / work stream (Mind map + Outline). Empty: as before. With tasks: only the
+// Owner on a v2 project, and only when no task under it was ever used (HOD 11/12/2026, B:
+// "created by mistake"); otherwise the tasks stay and must be dropped or moved.
+async function deletePlanNode({ kind, pg, ws, project, latest, isOwner, dialogs, onProjectUpdate, onActivity }) {
+  const what = kind === 'program' ? 'program' : 'work stream';
+  const node = kind === 'program' ? pg : ws;
+  const find = (cur) => (kind === 'program' ? findProgram(cur, pg.id) : findWorkstream(cur, pg.id, ws.id));
+  const canPurge = isOwner && !!project.__v2;
+  // -> task ids to purge, or null after telling the user why it cannot be deleted.
+  const check = async (tree, n0) => {
+    const n = taskCountUnder(n0);
+    if (!n) return [];
+    const pv = purgePreview(tree, n0);
+    if (!canPurge) {
+      const hint = project.__v2 && !pv.blocked.length ? '\n\nIf it was created by mistake, the Owner can delete it.' : '';
+      await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(n0) + hint });
+      return null;
+    }
+    if (pv.blocked.length) { await dialogs.alert({ title: "Can't delete", message: purgeBlockedMessage(what, pv.blocked) }); return null; }
+    return pv.taskIds;
+  };
+  const first = await check(latest() || project, node);
+  if (!first) return;
+  const n = first.length;
+  const message = n
+    ? `Delete ${what} "${node.name}" and its ${n} task${n === 1 ? '' : 's'}? None of them has any history (no updates, check-ins, moved deadlines, close requests or links), so nothing that counts for performance or credit is lost. This cannot be undone.`
+    : `Delete ${what} "${node.name}"? This cannot be undone.`;
+  const ok = await dialogs.confirm({ title: `Delete ${what}?`, message, danger: true, okLabel: 'Delete' });
+  if (!ok) return;
+  // Re-check on the latest state: tasks may have arrived or changed (or the node vanished) while the dialog was open.
+  const cur = latest();
+  if (!cur) return;
+  const curNode = find(cur);
+  if (!curNode) return;
+  const ids = await check(cur, curNode);
+  if (!ids) return;
+  if (ids.length) allowTaskPurge(cur.id, ids);
+  const next = kind === 'program'
+    ? { ...cur, programs: cur.programs.filter((p) => p.id !== pg.id) }
+    : { ...cur, programs: cur.programs.map((p) => (p.id === pg.id ? { ...p, workstreams: p.workstreams.filter((w) => w.id !== ws.id) } : p)) };
+  onProjectUpdate(next);
+  const tail = ids.length ? `${ids.length} unused task${ids.length === 1 ? '' : 's'} removed, created by mistake` : '0 tasks';
+  onActivity({ type: kind === 'program' ? 'program_delete' : 'ws_delete', description: `Deleted ${what} "${node.name}" (${tail})` });
+}
+
 // Part 3 Task 2 (R-k): write ws.adhoc on the latest tree. false = the work stream is gone.
 function saveAdhocCase({ getLatestProject, projectId, onProjectUpdate, onActivity }, pgId, wsId, adhoc) {
   const cur = getLatestProject ? getLatestProject(projectId) : null;
@@ -6638,37 +6685,7 @@ function MindMapView({ project, onTaskClick, selectedTaskId, scopeProgramId, sco
       onActivity({ type: 'ws_rename', description: `Renamed work stream "${old}" → "${name}"` });
     }
   };
-  const actDelete = async (kind, pg, ws) => {
-    if (kind === 'program') {
-      if (taskCountUnder(pg) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(pg) }); return; }
-      const r = rollup(pg);
-      const ok = await dialogs.confirm({ title: 'Delete program?', message: `Delete program "${pg.name}"? This cannot be undone.`, danger: true, okLabel: 'Delete' });
-      if (!ok) return;
-      // Re-check on the latest state: tasks may have arrived (or the program vanished) while the dialog was open.
-      const cur = latest();
-      if (!cur) return;
-      const curPg = findProgram(cur, pg.id);
-      if (!curPg) return;
-      if (taskCountUnder(curPg) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(curPg) }); return; }
-      onProjectUpdate({ ...cur, programs: cur.programs.filter((p) => p.id !== pg.id) });
-      onActivity({ type: 'program_delete', description: `Deleted program "${pg.name}" (${r.total} tasks)` });
-    } else {
-      if (taskCountUnder(ws) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(ws) }); return; }
-      const ok = await dialogs.confirm({ title: 'Delete work stream?', message: `Delete work stream "${ws.name}"? This cannot be undone.`, danger: true, okLabel: 'Delete' });
-      if (!ok) return;
-      const cur = latest();
-      if (!cur) return;
-      const curWs = findWorkstream(cur, pg.id, ws.id);
-      if (!curWs) return;
-      if (taskCountUnder(curWs) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(curWs) }); return; }
-      onProjectUpdate({
-        ...cur, programs: cur.programs.map((p) =>
-          p.id === pg.id ? { ...p, workstreams: p.workstreams.filter((w) => w.id !== ws.id) } : p
-        ),
-      });
-      onActivity({ type: 'ws_delete', description: `Deleted work stream "${ws.name}" (${(curWs.tasks || []).length} tasks)` });
-    }
-  };
+  const actDelete = (kind, pg, ws) => deletePlanNode({ kind, pg, ws, project, latest, isOwner, dialogs, onProjectUpdate, onActivity });
 
   const menuItems = (node) => {
     if (!node) return [];
@@ -6953,20 +6970,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
     onProjectUpdate({ ...cur, programs: cur.programs.map((p) => p.id === pg.id ? { ...p, name } : p) });
     onActivity({ type: 'program_rename', description: `Renamed program "${old}" → "${name}"` });
   };
-  const deleteProgram = async (pg) => {
-    if (taskCountUnder(pg) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(pg) }); return; }
-    const r = rollup(pg);
-    const ok = await dialogs.confirm({ title: 'Delete program?', message: `Delete program "${pg.name}"? This cannot be undone.`, danger: true, okLabel: 'Delete' });
-    if (!ok) return;
-    // Re-check on the latest state: tasks may have arrived (or the program vanished) while the dialog was open.
-    const cur = latest();
-    if (!cur) return;
-    const curPg = findProgram(cur, pg.id);
-    if (!curPg) return;
-    if (taskCountUnder(curPg) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(curPg) }); return; }
-    onProjectUpdate({ ...cur, programs: cur.programs.filter((p) => p.id !== pg.id) });
-    onActivity({ type: 'program_delete', description: `Deleted program "${pg.name}" (${r.total} tasks)` });
-  };
+  const deleteProgram = (pg) => deletePlanNode({ kind: 'program', pg, project, latest, isOwner, dialogs, onProjectUpdate, onActivity });
   const addWorkstream = async (pg) => {
     const name = await dialogs.prompt({ title: `New work stream`, message: `Under program "${pg.name}"`, placeholder: 'Work stream name', okLabel: 'Create' });
     if (!name) return;
@@ -6998,23 +7002,7 @@ function OutlineView({ project, onProjectUpdate, getLatestProject, onTaskClick, 
     });
     onActivity({ type: 'ws_rename', description: `Renamed work stream "${old}" → "${name}"` });
   };
-  const deleteWorkstream = async (pg, ws) => {
-    if (taskCountUnder(ws) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(ws) }); return; }
-    const ok = await dialogs.confirm({ title: 'Delete work stream?', message: `Delete work stream "${ws.name}"? This cannot be undone.`, danger: true, okLabel: 'Delete' });
-    if (!ok) return;
-    const cur = latest();
-    if (!cur) return;
-    const curWs = findWorkstream(cur, pg.id, ws.id);
-    if (!curWs) return;
-    if (taskCountUnder(curWs) > 0) { await dialogs.alert({ title: "Can't delete", message: deleteBlockMessage(curWs) }); return; }
-    const n = (curWs.tasks || []).length;
-    onProjectUpdate({
-      ...cur, programs: cur.programs.map((p) =>
-        p.id === pg.id ? { ...p, workstreams: p.workstreams.filter((w) => w.id !== ws.id) } : p
-      ),
-    });
-    onActivity({ type: 'ws_delete', description: `Deleted work stream "${ws.name}" (${n} tasks)` });
-  };
+  const deleteWorkstream = (pg, ws) => deletePlanNode({ kind: 'workstream', pg, ws, project, latest, isOwner, dialogs, onProjectUpdate, onActivity });
   const addTask = async (pg, ws) => {
     const name = await dialogs.prompt({ title: 'New task', message: `Under "${ws.name}"`, placeholder: 'Task name', okLabel: 'Create' });
     if (!name) return;
@@ -15059,9 +15047,35 @@ ${linkPreviewText(previews)}`,
     }, projectId, 'My Work');
   };
 
-  // CLAUDE.md: never hard-delete a task — mark it Dropped (reversible, keeps history and credit trail).
+  // Re-checked on the latest tree; the save planner checks the stored task once more.
+  const purgeTask = (taskId, pid) => {
+    const cur = projectsRef.current[pid];
+    const loc = cur && findTaskInProject(cur, taskId);
+    if (!loc) return;
+    if (purgePreview(cur, loc.task).blocked.length) { showToast('This task has history now: drop it instead.'); return; }
+    allowTaskPurge(pid, [taskId]);
+    const updated = cloneDeep(cur);
+    const ul = findTaskInProject(updated, taskId);
+    ul.workstream.tasks = ul.workstream.tasks.filter((t) => t.id !== taskId);
+    updateProject(updated);
+    setSelectedTaskId(null);
+    logActivityForProject(pid, { type: 'task_delete', description: `Deleted task "${loc.task.name}" in "${loc.workstream.name}" (unused, created by mistake)`, programId: loc.program.id, workstreamId: loc.workstream.id });
+  };
+
+  // CLAUDE.md: never hard-delete a used task — mark it Dropped (reversible, keeps history and credit trail).
+  // HOD 11/12/2026 (B): the Owner may delete a v2 task that was never used (created by mistake).
   const onTaskDelete = async (task) => {
     if (!project) return;
+    if (isOwner && project.__v2 && !impersonatingRef.current && !purgePreview(project, task).blocked.length) {
+      const r = await dialogs.confirm({
+        title: 'Drop or delete task?',
+        message: `"${task.name}" has no history (no updates, check-ins, moved deadlines, close requests or links).\n\nDrop keeps it greyed out in the plan. Delete removes it for good: use it for a task created by mistake.`,
+        danger: true, okLabel: 'Delete', altLabel: 'Drop task',
+      });
+      if (r === 'alt') { applyTaskUpdate({ ...task, status: 'Dropped' }, project.id); setSelectedTaskId(null); }
+      else if (r === true) purgeTask(task.id, project.id);
+      return;
+    }
     const ok = await dialogs.confirm({ title: 'Drop task?', message: `Mark task "${task.name}" as Dropped? It stays in the plan (greyed out) and can be reopened by changing its status.`, okLabel: 'Drop task' });
     if (!ok) return;
     applyTaskUpdate({ ...task, status: 'Dropped' }, project.id);

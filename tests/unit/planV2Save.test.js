@@ -3,6 +3,7 @@ import fixture from '../fixtures/v1-project.json';
 import { splitProject, assembleProject } from '../../src/migrateV2.js';
 import { buildDirectoryIndex } from '../../src/directory.js';
 import { planV2Save, DELETE_FIELD, programMetaPatch, programOfRelatedTasks } from '../../src/planV2Save.js';
+import { taskUsage } from '../../src/purgeGuards.js';
 import { generateQuarter, generationInputs, appendGenerated } from '../../src/recurring.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -108,6 +109,26 @@ describe('planV2Save', () => {
     const tree = treeOf(loaded);
     ws1(tree).tasks.splice(1, 1);
     expect(planV2Save(loaded, tree, ctx())).toEqual({ batches: [], metaPatch: null, refused: 'task-delete' });
+  });
+
+  it('PG-4 Owner purge of an unused task -> delete op; anything else still refused', () => {
+    const loaded = makeLoaded();
+    const tree = treeOf(loaded);
+    // The fixture's id-less task gets a position-based id: pin it so removing t2 keeps it.
+    for (const t of ws1(tree).tasks) if (t.id == null) t.id = '__task_w1_2';
+    const id = ws1(tree).tasks[1].id;
+    expect(taskUsage(loaded.docs.tasks.get(id).data)).toEqual([]);
+    ws1(tree).tasks.splice(1, 1);
+    const ok = planV2Save(loaded, tree, ctx({ isOwner: true, purgeTaskIds: [id] }));
+    expect(ok.refused).toBeNull();
+    expect(allOps(ok)).toContainEqual({ kind: 'tasks', op: 'delete', id, expectVersion: 3 });
+    const refused = { batches: [], metaPatch: null, refused: 'task-delete' };
+    // Not asked for, or not the Owner.
+    expect(planV2Save(loaded, tree, ctx({ isOwner: true }))).toEqual(refused);
+    expect(planV2Save(loaded, tree, ctx({ isOwner: false, purgeTaskIds: [id] }))).toEqual(refused);
+    // The stored task has history (another tab added an update): refused.
+    loaded.docs.tasks.get(id).data.updates = [{ id: 'u1', text: 'x' }];
+    expect(planV2Save(loaded, tree, ctx({ isOwner: true, purgeTaskIds: [id] }))).toEqual(refused);
   });
 
   it('order move inside a workstream is an update, not delete+create', () => {
