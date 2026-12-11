@@ -8,9 +8,9 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 - 14/10/2026: audit code + bàn giao (`docs/handover/`). Phạm vi: vá an toàn dữ liệu, thiết kế lại phân quyền & định danh (uid), chuẩn bị đa workspace.
 - App: React SPA + Firestore (gói Spark, không backend), deploy Vercel từ `main`, rules deploy qua Rules API sau khi CI emulator xanh.
 
-## Trạng thái hiện tại (05/12/2026)
+## Trạng thái hiện tại (11/12/2026)
 
-- Production: `main` @ `284c9b7` (đợt 1 cấu hình vận hành xong: #106–#114, 03–05/12). Rules production: ruleset `79f8c2a6…` (PR B #107 @ `0838ea5`, 03/12 16:09; hoàn tác về `3e9bb324…`); C–G không đổi rules.
+- Production: `main` @ `a5871cc` (11/12: #121 Owner xóa thứ tạo nhầm; 09/12: Import #117–#120). Rules production: ruleset `5fb12510…` (`importRequests`, 09/12 14:52; hoàn tác về `79f8c2a6…`); #121 không đổi rules.
 - Dữ liệu: cả 8 project đang chạy ở schema v2 (từ 13/11). Chưa onboard cả phòng (đang dùng: HOD + PM / Sub-PM pilot).
 - Kiểm tra tự động trên `main` @ `284c9b7`: 1249 unit test, typecheck, lint gate (2 errors / 31 warnings), build — qua. Rules test chạy trên CI (thêm w12, w13).
 
@@ -66,6 +66,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 11/12/2026: #121 merged + Vercel deploy (`a5871cc`). HOD hard-refresh, thử: xóa work stream tạo nhầm, work stream có task đã dùng bị chặn, Delete / Drop một task mới.
 - 11/12/2026: HOD chọn B — Owner xóa task / work stream / program **tạo nhầm** (mọi task bên trong chưa từng dùng; có lịch sử → chỉ Drop). PR `feat/delete-mistakes`: `src/purgeGuards.js`, planner v2 cho xóa task khi Owner yêu cầu + bản lưu chưa dùng, nút trong Mind map / Outline / panel task (Delete hoặc Drop). Không đổi rules / dữ liệu. CLAUDE.md: sửa Warning "không xóa cứng task" + Key Decision.
 - 09/12/2026 14:52: rules PR #120 (`importRequests`) publish qua Rules API, ruleset `5fb12510…` (hoàn tác về `79f8c2a6…`); đã đối chiếu bản đang chạy = file trong commit `64ccaab`, chỉ thêm (60 dòng, không xóa dòng nào). Chờ merge #120.
 - 09/12/2026: Import: #117 template, #118 spec, #119 Owner import program vào project có sẵn — merged. PR 3 #120 (PM / Deputy / Coordinator gửi kế hoạch, Owner duyệt; **đổi rules** `importRequests`, test W14 xanh) chờ HOD publish rules rồi merge.
