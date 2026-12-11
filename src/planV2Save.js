@@ -15,7 +15,8 @@
 //     program whole as programMeta.<id>, a removed one deleted), only for fields
 //     that differ from loaded, so a stale tab never clears pmUid / deputyUid set
 //     by another writer (programMetaPatch).
-//   - refused: 'task-delete' (tasks are never deleted, CLAUDE.md), 'history-wipe'
+//   - refused: 'task-delete' (tasks are never deleted, CLAUDE.md; except an Owner's
+//     purgeTaskIds whose stored doc is unused by purgeGuards.taskUsage), 'history-wipe'
 //     (a non-empty updates list would become empty; guards the ActionForm bug),
 //     'close-history-wipe' (wipesCloseHistory: approval history / close stamps removed) or
 //     'directory-unavailable' (Ruling AH: dirIndex is null and a pic / contributors
@@ -48,6 +49,7 @@
 // ...chunks of step 2, ...]; a work stream's ops stay in one chunk per step.
 import { splitProject, assembleProject } from './migrateV2.js';
 import { unfoldResolutions, newResolutionKeys } from './blockerResolutions.js';
+import { taskUsage } from './purgeGuards.js';
 import { canonicalPerson } from './directory.js';
 import { foldName } from './identity.js';
 import { chunkOpsByWorkstream, wsTouched } from './saveChunks.js';
@@ -389,8 +391,11 @@ function normalizeLoaded(loaded) {
   return { meta: asJson(loaded.meta || {}), docs };
 }
 
-export function planV2Save(rawLoaded, nextTree, { uid, wid, pid, isOwner = false, dirIndex = null, uidByEmail = new Map() } = {}) {
+export function planV2Save(rawLoaded, nextTree, { uid, wid, pid, isOwner = false, dirIndex = null, uidByEmail = new Map(), purgeTaskIds = [] } = {}) {
   const loaded = normalizeLoaded(rawLoaded);
+  // HOD 11/12/2026 (B): the Owner may delete a task created by mistake. Only ids the App
+  // asked for, only for an Owner, and only when the stored task is unused (taskUsage).
+  const purge = new Set(isOwner ? purgeTaskIds || [] : []);
   const none = (refused, refusedName) => ({ batches: [], metaPatch: null, refused, ...(refusedName ? { refusedName } : {}) });
   const groups = new Set((nextTree.contributorRegistry || []).map((g) => foldName(typeof g === 'string' ? g : g?.name || '')).filter(Boolean));
   // Only checked with a directory: without one, 'directory-unavailable' applies.
@@ -471,7 +476,7 @@ export function planV2Save(rawLoaded, nextTree, { uid, wid, pid, isOwner = false
       const old = strip(entry.data || {});
       if (!nextById.has(id)) {
         if (orphanIds[kind].includes(id)) continue;
-        if (kind === 'tasks') return none('task-delete');
+        if (kind === 'tasks' && !(purge.has(id) && taskUsage(entry.data).length === 0)) return none('task-delete');
         push(0, { kind, op: 'delete', id, expectVersion: versionOf(entry) });
         continue;
       }

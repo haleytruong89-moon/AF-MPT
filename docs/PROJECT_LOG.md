@@ -66,6 +66,7 @@ File này: trạng thái hiện tại, mức độ hoàn thiện, việc tiếp 
 
 ## Nhật ký
 
+- 11/12/2026: HOD chọn B — Owner xóa task / work stream / program **tạo nhầm** (mọi task bên trong chưa từng dùng; có lịch sử → chỉ Drop). PR `feat/delete-mistakes`: `src/purgeGuards.js`, planner v2 cho xóa task khi Owner yêu cầu + bản lưu chưa dùng, nút trong Mind map / Outline / panel task (Delete hoặc Drop). Không đổi rules / dữ liệu. CLAUDE.md: sửa Warning "không xóa cứng task" + Key Decision.
 - 09/12/2026 14:52: rules PR #120 (`importRequests`) publish qua Rules API, ruleset `5fb12510…` (hoàn tác về `79f8c2a6…`); đã đối chiếu bản đang chạy = file trong commit `64ccaab`, chỉ thêm (60 dòng, không xóa dòng nào). Chờ merge #120.
 - 09/12/2026: Import: #117 template, #118 spec, #119 Owner import program vào project có sẵn — merged. PR 3 #120 (PM / Deputy / Coordinator gửi kế hoạch, Owner duyệt; **đổi rules** `importRequests`, test W14 xanh) chờ HOD publish rules rồi merge.
 - 09/12/2026: HOD duyệt hướng Import: PR 1 #117 nút Download template (+ cột Contributors, ngày DD/MM/YYYY); PR 2 Owner import program vào project có sẵn; PR 3 PM / Deputy / Coordinator gửi yêu cầu import, Owner duyệt (đổi rules), duyệt xong chốt baseline (không khóa cứng). Spec PR 2–3 đang viết.
